@@ -504,6 +504,39 @@ def main():
                  "audio/trim-audio")
     compare_tool("video", "trim-video", {"mode": "range", "startS": 0.5, "endS": 2}, video_sample,
                  "video/trim-video")
+
+    # Outils GIF, sous-titres, couleur, forme d'onde, sonnerie.
+    gif_sample = {"name": "sample.gif", "data": open("/tmp/snaptest/sample.gif", "rb").read(),
+                  "type": "image/gif"}
+    sub_sample = {"name": "sample_sub.mp4", "data": open("/tmp/snaptest/sample_sub.mp4", "rb").read(),
+                  "type": "video/mp4"}
+    compare_tool("video", "video-to-gif", {"fps": 10, "width": 160}, video_sample,
+                 "video/video-to-gif")
+    compare_tool("video", "gif-to-video", {"format": "mp4"}, gif_sample, "video/gif-to-video")
+    compare_tool("video", "extract-subtitles", {"format": "srt"}, sub_sample,
+                 "video/extract-subtitles")
+    compare_tool("video", "extract-subtitles", {"format": "srt"}, video_sample,
+                 "video/extract-subtitles absent")
+    compare_tool("video", "video-color", {"saturation": 1.5}, video_sample, "video/video-color")
+    compare_tool("audio", "waveform-image", {"width": 512, "height": 128}, audio_sample,
+                 "audio/waveform-image")
+    compare_tool("audio", "ringtone-maker", {"startS": 0.5, "durationS": 2}, audio_sample,
+                 "audio/ringtone-maker")
+
+    # Outils archives et texte.
+    zip_sample = {"name": "archive.zip", "data": open("/tmp/snaptest/archive.zip", "rb").read(),
+                  "type": "application/zip"}
+    text1 = {"name": "note1.md", "data": open("/tmp/snaptest/note1.md", "rb").read(),
+             "type": "text/markdown"}
+    text2 = {"name": "note2.md", "data": open("/tmp/snaptest/note2.md", "rb").read(),
+             "type": "text/markdown"}
+    compare_tool("files", "extract-zip", {}, zip_sample, "files/extract-zip")
+    compare_tool("files", "create-zip", {}, [text1, text2], "files/create-zip")
+    compare_tool("files", "merge-text", {}, [text1, text2], "files/merge-text")
+    compare_tool("files", "merge-text", {"separator": "rule"}, [text1, text2],
+                 "files/merge-text rule")
+    compare_tool("files", "merge-text", {"separator": "filename-heading"}, [text1, text2],
+                 "files/merge-text titre")
     return 0
 
 

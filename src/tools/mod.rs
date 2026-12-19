@@ -7,10 +7,12 @@
 //! qui recoit un contexte et rend un resultat.
 
 pub mod csv_ops;
+pub mod files_ops;
 pub mod data_ops;
 pub mod image_family;
 pub mod media_ops;
 pub mod media_ops2;
+pub mod media_ops3;
 pub mod pdf_ops;
 pub mod preview;
 pub mod image_ops;
@@ -216,6 +218,15 @@ pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "fade-audio" => Some(Arc::new(media_ops2::FadeAudio)),
         "trim-audio" => Some(Arc::new(media_ops2::TrimAudio)),
         "trim-video" => Some(Arc::new(media_ops2::TrimVideo)),
+        "video-to-gif" => Some(Arc::new(media_ops3::VideoToGif)),
+        "gif-to-video" => Some(Arc::new(media_ops3::GifToVideo)),
+        "extract-subtitles" => Some(Arc::new(media_ops3::ExtractSubtitles)),
+        "video-color" => Some(Arc::new(media_ops3::VideoColor)),
+        "waveform-image" => Some(Arc::new(media_ops3::WaveformImage)),
+        "ringtone-maker" => Some(Arc::new(media_ops3::RingtoneMaker)),
+        "create-zip" => Some(Arc::new(files_ops::CreateZip)),
+        "extract-zip" => Some(Arc::new(files_ops::ExtractZip)),
+        "merge-text" => Some(Arc::new(files_ops::MergeText)),
         _ => None,
     }
 }
