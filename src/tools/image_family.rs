@@ -249,14 +249,14 @@ impl ToolHandler for Rotate {
                 required: false,
             },
             Field::boolean("horizontal", false),
+            // L'instance en service ne connait pas l'option transparent : le
+            // reglage est ignore et le fond reste noir.
             Field::boolean("vertical", false),
-            Field::boolean("transparent", false),
         ];
         let settings = schema::validate(&ctx.settings, &fields)?;
         let angle = settings.get("angle").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let horizontal = settings.get("horizontal").and_then(|v| v.as_bool()).unwrap_or(false);
         let vertical = settings.get("vertical").and_then(|v| v.as_bool()).unwrap_or(false);
-        let transparent = settings.get("transparent").and_then(|v| v.as_bool()).unwrap_or(false);
 
         let img = decode(&input.data)?;
         let format = output_format(&input.data);
@@ -276,11 +276,8 @@ impl ToolHandler for Rotate {
                     _ => output,
                 };
             } else {
-                let background = if transparent && alpha_format {
-                    [0, 0, 0, 0]
-                } else {
-                    [0, 0, 0, 255]
-                };
+                let _ = alpha_format;
+                let background = [0, 0, 0, 255];
                 output = rotate_arbitrary(&output, normalized, background);
             }
         }

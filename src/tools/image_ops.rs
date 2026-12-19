@@ -20,6 +20,8 @@ use super::{ToolOutcome,
 pub const MAX_RESIZE_OUTPUT_DIMENSION: f64 = 16383.0;
 /// Facteur d'echelle maximal, en pourcentage.
 pub const MAX_RESIZE_PERCENTAGE: f64 = 1000.0;
+/// Plafond de pixels pour la sortie du redimensionnement (64 MP).
+pub const MAX_RESIZE_OUTPUT_PIXELS: f64 = 67_108_864.0;
 /// Resolution d'impression maximale, en points par pouce.
 pub const MAX_IMAGE_DPI: f64 = 2400.0;
 
@@ -131,6 +133,17 @@ fn resolve_target(settings: &Value) -> Result<Target, ToolError> {
             }
         }
     };
+
+    // L'instance en service refuse une sortie au-dela de 64 MP.
+    if target.width as f64 * target.height as f64 > MAX_RESIZE_OUTPUT_PIXELS {
+        return Err(ToolError::invalid_with_code(
+            "RESULT_TOO_LARGE",
+            format!(
+                "Resize output must not exceed {} total pixels",
+                MAX_RESIZE_OUTPUT_PIXELS
+            ),
+        ));
+    }
 
     for value in [target.width as f64, target.height as f64] {
         if value > MAX_RESIZE_OUTPUT_DIMENSION {

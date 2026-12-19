@@ -17,7 +17,7 @@ contre l'amont par le harnais (`scripts/parity/`).
 | Jobs | BullMQ sur Redis |
 | Front | SPA React / Vite (139 000 lignes), build statique |
 | IA locale | sidecar Python (/opt/venv) : fond, OCR, transcription |
-| Outils | **320** (image 122, video 64, audio 58, pdf 41, fichiers 35) |
+| Outils | **303** en service (image 114, video 63, audio 57, pdf 37, fichiers 32) ; 320 au HEAD GitHub |
 | API | 461 chemins documentes dans openapi.yaml (+ 23 variantes i18n) |
 | Image Docker | 8,28 Go |
 | RAM mesuree | 411,9 Mio / 1,17 Gio (conteneur complet, IA inactive) |
@@ -36,6 +36,31 @@ Un seul binaire Rust :
   outils.
 - **Sidecar IA Python** conserve tel quel, en option : les modeles sont
   trop lourds pour une reimplementation Rust credible.
+
+
+## 2 bis. La version de reference : l'instance en service, pas GitHub
+
+L'instance deployee sur le LXC-Labo (image snapotter/snapotter:latest,
+construite le 03/12/2026) est **en retard sur le depot GitHub**. La source
+reellement en service a ete extraite du conteneur (/app) et sert de reference
+au portage :
+
+| Element | Deployed (03/12) | GitHub HEAD (19/12) |
+|---|---|---|
+| Catalogue | **303 outils** | 320 outils |
+| csv-json | pas d'option `typed` | option `typed` (inference des types) |
+| rotate | pas d'option `transparent` | option `transparent` |
+| resize | plafond fixe de 64 MP | plafond configurable |
+| tool-factory.ts | version du 03/12 | version du 19/12 |
+
+Le port vise **le comportement de l'instance en service** (c'est elle qui est
+remplacee) : les options apparues dans le HEAD sont recues mais ignorees,
+comme zod le fait sur l'amont. Quand Ben mettra l'amont a jour, l'ecart se
+refermera tout seul ; le harnais le dira.
+
+Le catalogue de reference est donc celui du conteneur :
+`src/tools/registry.json` (303 entrees), regenere par
+`tools/extract-registry.mts <source deployee>`.
 
 ## 3. Contrat a respecter
 

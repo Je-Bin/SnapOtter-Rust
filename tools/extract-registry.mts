@@ -28,10 +28,20 @@ const shared = `${upstream}/packages/shared/src`;
 const constants = await import(`${shared}/constants.ts`);
 const section = await import(`${shared}/section.ts`);
 const modality = await import(`${shared}/modality.ts`);
-const examPresets = await import(`${shared}/exam-presets.ts`);
-const physicalUnits = await import(`${shared}/physical-units.ts`);
-const compression = await import(`${shared}/compress-presets.ts`);
-const conversion = await import(`${shared}/conversion-presets.ts`);
+// Certains modules n'existent pas dans toutes les versions : on les importe
+// si possible, sinon on continue sans leurs donnees.
+async function optional(name: string): Promise<Record<string, unknown>> {
+  try {
+    return (await import(`${shared}/${name}.ts`)) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+const examPresets = await optional("exam-presets");
+const physicalUnits = await optional("physical-units");
+const compression = await optional("compress-presets");
+const conversion = await optional("conversion-presets");
 
 const { TOOLS, CATEGORIES, SOCIAL_MEDIA_PRESETS } = constants;
 const { SECTIONS, toolSection } = section;

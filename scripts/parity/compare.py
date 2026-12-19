@@ -168,12 +168,17 @@ def pixel_difference(a, b):
 
 
 def compare_tool(section, tool, settings, sample, label):
+    """Compare un outil multipart. `sample` est un echantillon ou une liste."""
+    samples = sample if isinstance(sample, list) else [sample]
     results = {}
     blobs = {}
     for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
                               ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
-        body, ctype = multipart({"settings": json.dumps(settings)},
-                                {"file": (sample["name"], sample["data"], sample["type"])})
+        files = {}
+        for index, one in enumerate(samples):
+            key = "file" if len(samples) == 1 else "files[%d]" % index
+            files[key] = (one["name"], one["data"], one["type"])
+        body, ctype = multipart({"settings": json.dumps(settings)}, files)
         status, payload, headers = call(base, "POST", "/api/v1/tools/%s/%s" % (section, tool),
                                         token=token, body=body, ctype=ctype)
         out = {"status": status, "cles": sorted(payload.keys()) if isinstance(payload, dict) else []}
@@ -192,10 +197,36 @@ def compare_tool(section, tool, settings, sample, label):
     amont_png = decode_png(blobs["amont"]) if blobs.get("amont") else None
     rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
     ecart = pixel_difference(amont_png, rust_png)
+    if amont_png is None and rust_png is None and blobs.get("amont") is not None:
+        # Fichier texte : comparaison octet pour octet. Les binaires (JPEG,
+        # PDF) ne sont pas comparables octet pour octet : on note la taille.
+        amont_text = None
+        try:
+            amont_text = blobs["amont"].decode("utf-8")
+        except UnicodeDecodeError:
+            amont_text = None
+        rust_text = None
+        try:
+            rust_text = (blobs.get("rust") or b"").decode("utf-8")
+        except UnicodeDecodeError:
+            rust_text = None
+        if amont_text is not None and rust_text is not None:
+            identique = amont_text == rust_text
+            ecart = {"fichier_identique": identique}
+            if not identique:
+                results["amont"]["debut"] = amont_text[:200]
+                results["rust"]["debut"] = rust_text[:200]
+        else:
+            ecart = {"binaire": True, "octets_amont": len(blobs["amont"]),
+                     "octets_rust": len(blobs.get("rust") or b"")}
     results["ecart_pixels"] = ecart
     fichiers_presents = "amont" in blobs and "rust" in blobs
     if not fichiers_presents:
         verdict = "OK" if meme_statut and memes_cles else "ECART"
+    elif ecart is not None and "fichier_identique" in ecart:
+        verdict = "OK" if (meme_statut and memes_cles and ecart["fichier_identique"]) else "ECART"
+    elif ecart is not None and ecart.get("binaire"):
+        verdict = "OK" if (meme_statut and memes_cles) else "ECART"
     elif meme_statut and memes_cles and (ecart is None or ecart.get("ecart_moyen", 255) <= 2.0):
         verdict = "OK"
     elif meme_statut:
@@ -268,6 +299,31 @@ def main():
                  "image/rotate 180 + miroir")
     compare_tool("image", "rotate", {"angle": 45}, sample, "image/rotate 45")
     compare_tool("image", "compress", {"quality": 60}, sample, "image/compress qualite 60")
+
+    # Outils de donnees : CSV, JSON, YAML.
+    csv_text = ("nom,age,ville,note\n"
+                "Alice,30,Geneve,0012\n"
+                "Bob,25,Lausanne,-3.5\n"
+                "Chantal,41,,\n")
+    csv_sample = {"name": "personnes.csv", "data": csv_text.encode(), "type": "text/csv"}
+    compare_tool("files", "csv-json", {}, csv_sample, "files/csv-json csv vers json")
+    compare_tool("files", "csv-json", {"typed": True}, csv_sample, "files/csv-json type")
+    compare_tool("files", "csv-json", {"pretty": False}, csv_sample, "files/csv-json compact")
+    json_sample = {"name": "personnes.json",
+                   "data": b'[{"nom":"Alice","age":30},{"nom":"Bob","age":25}]',
+                   "type": "application/json"}
+    compare_tool("files", "csv-json", {}, json_sample, "files/csv-json json vers csv")
+    yaml_sample = {"name": "config.yaml",
+                   "data": b"nom: Alice\nage: 30\nliste:\n  - a\n  - b\n",
+                   "type": "text/yaml"}
+    compare_tool("files", "yaml-json", {}, yaml_sample, "files/yaml-json yaml vers json")
+    json_yaml_sample = {"name": "config.json",
+                        "data": b'{"nom":"Alice","age":30,"liste":["a","b"]}',
+                        "type": "application/json"}
+    compare_tool("files", "yaml-json", {}, json_yaml_sample, "files/yaml-json json vers yaml")
+    csv2 = {"name": "personnes2.csv", "data": b"nom,age,ville,note\nDan,50,Nyon,7\n",
+            "type": "text/csv"}
+    compare_tool("files", "merge-csvs", {}, [csv_sample, csv2], "files/merge-csvs")
     return 0
 
 

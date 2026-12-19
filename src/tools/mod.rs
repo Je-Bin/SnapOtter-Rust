@@ -6,11 +6,13 @@
 //! Le port Rust garde la meme decomposition : chaque outil est un gestionnaire
 //! qui recoit un contexte et rend un resultat.
 
+pub mod csv_ops;
 pub mod data_ops;
 pub mod image_family;
 pub mod image_ops;
 pub mod registry;
 pub mod schema;
+pub mod yaml_style;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -178,6 +180,9 @@ pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "compress" => Some(Arc::new(image_family::Compress)),
         "base64" => Some(Arc::new(data_ops::Base64)),
         "convert-case" => Some(Arc::new(data_ops::ConvertCase)),
+        "csv-json" => Some(Arc::new(csv_ops::CsvJson)),
+        "merge-csvs" => Some(Arc::new(csv_ops::MergeCsvs)),
+        "yaml-json" => Some(Arc::new(csv_ops::YamlJson)),
         _ => None,
     }
 }

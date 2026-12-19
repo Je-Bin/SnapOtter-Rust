@@ -122,19 +122,19 @@
     },
     {
       "id": "video-edit",
-      "name": "Video Editing",
+      "name": "Edit",
       "icon": "Video",
       "color": "#EF4444"
     },
     {
       "id": "video-convert",
-      "name": "Video Conversion",
+      "name": "Convert",
       "icon": "FileVideo",
       "color": "#F97316"
     },
     {
       "id": "video-effects",
-      "name": "Video Effects",
+      "name": "Effects & Compose",
       "icon": "Wand2",
       "color": "#EC4899"
     },
@@ -146,31 +146,31 @@
     },
     {
       "id": "video-metadata",
-      "name": "Video Metadata",
+      "name": "Metadata",
       "icon": "Tags",
       "color": "#6366F1"
     },
     {
       "id": "audio-edit",
-      "name": "Audio Editing",
+      "name": "Edit",
       "icon": "AudioLines",
       "color": "#10B981"
     },
     {
       "id": "audio-convert",
-      "name": "Audio Conversion",
+      "name": "Convert",
       "icon": "FileAudio",
       "color": "#14B8A6"
     },
     {
       "id": "audio-effects",
-      "name": "Audio Effects",
+      "name": "Effects & Compose",
       "icon": "Waves",
       "color": "#06B6D4"
     },
     {
       "id": "audio-metadata",
-      "name": "Audio Metadata",
+      "name": "Metadata",
       "icon": "Tags",
       "color": "#6366F1"
     },
@@ -200,7 +200,7 @@
     },
     {
       "id": "doc-convert",
-      "name": "Document Conversion",
+      "name": "Convert",
       "icon": "FileType",
       "color": "#14B8A6"
     },
@@ -219,354 +219,150 @@
   ],
   "socialMediaPresets": [
     {
-      "id": "instagram-post-square",
       "platform": "Instagram",
       "name": "Post (Square)",
       "width": 1080,
       "height": 1080
     },
     {
-      "id": "instagram-story",
       "platform": "Instagram",
       "name": "Story / Reel",
       "width": 1080,
       "height": 1920
     },
     {
-      "id": "instagram-profile",
       "platform": "Instagram",
       "name": "Profile Picture",
       "width": 320,
       "height": 320
     },
     {
-      "id": "instagram-landscape-post",
       "platform": "Instagram",
       "name": "Landscape Post",
       "width": 1080,
       "height": 566
     },
     {
-      "id": "instagram-portrait-post",
       "platform": "Instagram",
       "name": "Portrait Post",
       "width": 1080,
       "height": 1350
     },
     {
-      "id": "x-post-image",
       "platform": "Twitter/X",
       "name": "Post Image",
       "width": 1200,
       "height": 675
     },
     {
-      "id": "x-header",
       "platform": "Twitter/X",
       "name": "Header",
       "width": 1500,
       "height": 500
     },
     {
-      "id": "x-profile",
       "platform": "Twitter/X",
       "name": "Profile Picture",
       "width": 400,
       "height": 400
     },
     {
-      "id": "facebook-post-image",
       "platform": "Facebook",
       "name": "Post Image",
       "width": 1200,
       "height": 630
     },
     {
-      "id": "facebook-cover",
       "platform": "Facebook",
       "name": "Cover Photo",
       "width": 820,
       "height": 312
     },
     {
-      "id": "facebook-profile",
       "platform": "Facebook",
       "name": "Profile Picture",
       "width": 170,
       "height": 170
     },
     {
-      "id": "facebook-event-cover",
       "platform": "Facebook",
       "name": "Event Cover",
       "width": 1920,
       "height": 1005
     },
     {
-      "id": "youtube-thumbnail",
       "platform": "YouTube",
       "name": "Thumbnail",
       "width": 1280,
       "height": 720
     },
     {
-      "id": "youtube-channel-banner",
       "platform": "YouTube",
       "name": "Channel Banner",
       "width": 2560,
       "height": 1440
     },
     {
-      "id": "youtube-profile",
       "platform": "YouTube",
       "name": "Profile Picture",
       "width": 800,
       "height": 800
     },
     {
-      "id": "linkedin-post-image",
       "platform": "LinkedIn",
       "name": "Post Image",
       "width": 1200,
       "height": 627
     },
     {
-      "id": "linkedin-banner",
       "platform": "LinkedIn",
       "name": "Banner",
       "width": 1584,
       "height": 396
     },
     {
-      "id": "linkedin-profile",
       "platform": "LinkedIn",
       "name": "Profile Picture",
       "width": 400,
       "height": 400
     },
     {
-      "id": "tiktok-video-cover",
       "platform": "TikTok",
       "name": "Video Cover",
       "width": 1080,
       "height": 1920
     },
     {
-      "id": "tiktok-profile",
       "platform": "TikTok",
       "name": "Profile Picture",
       "width": 200,
       "height": 200
     },
     {
-      "id": "whatsapp-profile",
       "platform": "WhatsApp",
       "name": "Profile Picture",
       "width": 500,
       "height": 500
     },
     {
-      "id": "pinterest-pin",
       "platform": "Pinterest",
       "name": "Pin",
       "width": 1000,
       "height": 1500
     },
     {
-      "id": "threads-post-image",
       "platform": "Threads",
       "name": "Post Image",
       "width": 1080,
       "height": 1080
     }
   ],
-  "examPresets": [
-    {
-      "id": "ssc-photo",
-      "authority": "SSC",
-      "kind": "photo",
-      "target": {
-        "widthMm": 35,
-        "heightMm": 45,
-        "dpi": 300
-      },
-      "minKb": 20,
-      "maxKb": 50,
-      "source": {
-        "label": "SSC notice, Junior Engineer Examination 2023",
-        "url": "https://ssc.nic.in/SSCFileServer/PortalManagement/UploadedFiles/NOTICE_JE_2023_26072023.pdf",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "ssc-signature",
-      "authority": "SSC",
-      "kind": "signature",
-      "target": {
-        "widthMm": 40,
-        "heightMm": 20,
-        "dpi": 300
-      },
-      "minKb": 10,
-      "maxKb": 20,
-      "source": {
-        "label": "SSC notice, Junior Engineer Examination 2023",
-        "url": "https://ssc.nic.in/SSCFileServer/PortalManagement/UploadedFiles/NOTICE_JE_2023_26072023.pdf",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "ibps-photo",
-      "authority": "IBPS",
-      "kind": "photo",
-      "target": {
-        "widthPx": 200,
-        "heightPx": 230
-      },
-      "minKb": 20,
-      "maxKb": 50,
-      "source": {
-        "label": "IBPS guidelines for scanning the photograph and signature",
-        "url": "https://ibpsreg.ibps.in/idbiesofeb26/uploads/loadpdf.php?file=k7m5p%2BfQ15exvs3cxtzU0M7InJt9sc%2FKYaao1bWrpok%3D",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "ibps-signature",
-      "authority": "IBPS",
-      "kind": "signature",
-      "target": {
-        "widthPx": 140,
-        "heightPx": 60
-      },
-      "minKb": 10,
-      "maxKb": 20,
-      "source": {
-        "label": "IBPS guidelines for scanning the photograph and signature",
-        "url": "https://ibpsreg.ibps.in/idbiesofeb26/uploads/loadpdf.php?file=k7m5p%2BfQ15exvs3cxtzU0M7InJt9sc%2FKYaao1bWrpok%3D",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "upsc-photo",
-      "authority": "UPSC",
-      "kind": "photo",
-      "minKb": 20,
-      "maxKb": 200,
-      "source": {
-        "label": "UPSC instructions for uploading photo and signature",
-        "url": "https://upsconline.nic.in/caf/assets/PDF/instruction-photo-signature-upload-upsc.pdf",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "upsc-signature",
-      "authority": "UPSC",
-      "kind": "signature",
-      "target": {
-        "widthPx": 350,
-        "heightPx": 350
-      },
-      "minKb": 20,
-      "maxKb": 100,
-      "source": {
-        "label": "UPSC instructions for uploading photo and signature",
-        "url": "https://upsconline.nic.in/caf/assets/PDF/instruction-photo-signature-upload-upsc.pdf",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "neet-photo",
-      "authority": "NEET",
-      "kind": "photo",
-      "minKb": 10,
-      "maxKb": 200,
-      "source": {
-        "label": "NEET (UG) 2026 Information Bulletin",
-        "url": "https://neet.nta.nic.in/document/information-bulletin-english/",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "neet-signature",
-      "authority": "NEET",
-      "kind": "signature",
-      "minKb": 10,
-      "maxKb": 100,
-      "source": {
-        "label": "NEET (UG) 2026 Information Bulletin",
-        "url": "https://neet.nta.nic.in/document/information-bulletin-english/",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "gate-photo",
-      "authority": "GATE",
-      "kind": "photo",
-      "target": {
-        "widthMm": 35,
-        "heightMm": 45,
-        "dpi": 300
-      },
-      "minKb": 5,
-      "maxKb": 600,
-      "source": {
-        "label": "GATE 2026 photograph and signature requirements",
-        "url": "https://gate2026.iitg.ac.in/photograph-and-signature.html",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "gate-signature",
-      "authority": "GATE",
-      "kind": "signature",
-      "target": {
-        "widthPx": 250,
-        "heightPx": 80
-      },
-      "minKb": 3,
-      "maxKb": 300,
-      "source": {
-        "label": "GATE 2026 photograph and signature requirements",
-        "url": "https://gate2026.iitg.ac.in/photograph-and-signature.html",
-        "lastChecked": "2026-12-10"
-      }
-    },
-    {
-      "id": "us-visa-photo",
-      "authority": "U.S. visa",
-      "kind": "photo",
-      "target": {
-        "widthPx": 600,
-        "heightPx": 600
-      },
-      "maxKb": 240,
-      "source": {
-        "label": "U.S. Department of State digital image requirements",
-        "url": "https://travel.state.gov/content/travel/en/us-visas/visa-information-resources/photos/digital-image-requirements.html",
-        "lastChecked": "2026-12-10"
-      }
-    }
-  ],
+  "examPresets": null,
   "physicalUnits": null,
   "limits": {
     "MAX_RESIZE_OUTPUT_DIMENSION": 16383,
     "MAX_RESIZE_OUTPUT_PIXELS": 67108864,
     "MAX_RESIZE_PERCENTAGE": 1000,
-    "MAX_IMAGE_DPI": 2400,
-    "IMAGE_DPI_FORMATS": [
-      "jpeg",
-      "png",
-      "tiff"
-    ],
-    "IMAGE_DPI_PRESETS": [
-      72,
-      96,
-      150,
-      300,
-      600
-    ],
-    "MAX_PAGE_SPEC_LENGTH": 2048,
     "MAX_CONTENT_AWARE_RESIZE_PIXELS": 25000000,
     "PDF_MULTI_TOOL_LIMITS": {
       "documents": 20,
@@ -1413,7 +1209,6 @@
       "enhance-faces",
       "noise-removal",
       "smart-crop",
-      "product-photo-finish",
       "red-eye-removal",
       "restore-photo",
       "passport-photo",
@@ -1422,8 +1217,7 @@
       "transcribe-audio",
       "auto-subtitles",
       "background-replace",
-      "blur-background",
-      "alt-text"
+      "blur-background"
     ]
   },
   "compressionPresets": [
@@ -3348,7 +3142,7 @@
     {
       "id": "resize",
       "name": "Resize Image",
-      "description": "Resize by pixels, percentage, or social media and exam photo presets",
+      "description": "Resize by pixels, percentage, or social media presets",
       "category": "essentials",
       "icon": "Maximize2",
       "modality": "image",
@@ -3417,20 +3211,7 @@
       "shortcut": null,
       "disabled": false,
       "experimental": false,
-      "keywords": [
-        "exam photo",
-        "exam photo size",
-        "exam signature",
-        "signature size",
-        "ssc photo",
-        "upsc photo",
-        "ibps photo",
-        "neet photo",
-        "gate photo",
-        "passport photo size",
-        "visa photo",
-        "id photo"
-      ]
+      "keywords": []
     },
     {
       "id": "crop",
@@ -3505,89 +3286,6 @@
       "disabled": false,
       "experimental": false,
       "keywords": []
-    },
-    {
-      "id": "document-scanner",
-      "name": "Scan Document",
-      "description": "Detect the page edge, fix perspective, and turn a phone photo into a flat scan",
-      "category": "essentials",
-      "icon": "ScanLine",
-      "modality": "image",
-      "section": "image",
-      "route": "/image/document-scanner",
-      "apiPath": "/api/v1/tools/image/document-scanner",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "scan document",
-        "document scanner",
-        "deskew",
-        "perspective correction",
-        "crop page",
-        "straighten photo",
-        "flatten document",
-        "phone scan"
-      ]
     },
     {
       "id": "rotate",
@@ -3787,7 +3485,7 @@
     {
       "id": "compress",
       "name": "Compress Image",
-      "description": "Reduce file size by quality or target size, or raise it to a minimum",
+      "description": "Reduce file size by quality or target size",
       "category": "essentials",
       "icon": "Minimize2",
       "modality": "image",
@@ -3861,93 +3559,7 @@
         "compress image",
         "reduce file size",
         "shrink image",
-        "make image smaller",
-        "increase image size",
-        "image too small",
-        "minimum kb",
-        "photo too small"
-      ]
-    },
-    {
-      "id": "signature-for-forms",
-      "name": "Signature for Forms",
-      "description": "Crop a signature to its ink, set the exact pixel box, and keep it under a KB cap",
-      "category": "essentials",
-      "icon": "PenTool",
-      "modality": "image",
-      "section": "image",
-      "route": "/image/signature-for-forms",
-      "apiPath": "/api/v1/tools/image/signature-for-forms",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "signature",
-        "signature for forms",
-        "signature size",
-        "signature under 10kb",
-        "passport signature",
-        "exam form signature",
-        "scan signature"
+        "make image smaller"
       ]
     },
     {
@@ -4197,88 +3809,6 @@
       "disabled": false,
       "experimental": false,
       "keywords": []
-    },
-    {
-      "id": "image-dpi",
-      "name": "Set Image DPI",
-      "description": "Set or change the print resolution (DPI) and report the DPI a file carries",
-      "category": "optimization",
-      "icon": "Printer",
-      "modality": "image",
-      "section": "image",
-      "route": "/image/image-dpi",
-      "apiPath": "/api/v1/tools/image/image-dpi",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "dpi",
-        "change dpi",
-        "300 dpi",
-        "check image dpi",
-        "print resolution",
-        "print size",
-        "ppi"
-      ]
     },
     {
       "id": "bulk-rename",
@@ -5161,11 +4691,7 @@
       "shortcut": null,
       "disabled": false,
       "experimental": false,
-      "keywords": [
-        "searchable",
-        "text layer",
-        "selectable text"
-      ]
+      "keywords": []
     },
     {
       "id": "blur-faces",
@@ -5256,80 +4782,6 @@
       "section": "image",
       "route": "/image/smart-crop",
       "apiPath": "/api/v1/tools/image/smart-crop",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": null,
-      "executionHint": "long",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": []
-    },
-    {
-      "id": "product-photo-finish",
-      "name": "Product Photo Finish",
-      "description": "Crop studio product photos around the object and lift the exposure",
-      "category": "enhance",
-      "icon": "Aperture",
-      "modality": "image",
-      "section": "image",
-      "route": "/image/product-photo-finish",
-      "apiPath": "/api/v1/tools/image/product-photo-finish",
       "acceptedInputs": [
         ".jpg",
         ".jpeg",
@@ -6722,93 +6174,6 @@
       "keywords": []
     },
     {
-      "id": "annotate",
-      "name": "Annotate Image",
-      "description": "Draw arrows, shapes, text callouts, highlights, and blur sensitive areas",
-      "category": "watermark",
-      "icon": "PenTool",
-      "modality": "image",
-      "section": "image",
-      "route": "/image/annotate",
-      "apiPath": "/api/v1/tools/image/annotate",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "annotate",
-        "markup",
-        "arrow",
-        "arrows",
-        "circle",
-        "rectangle",
-        "callout",
-        "highlight",
-        "blur",
-        "highlighter",
-        "screenshot",
-        "draw"
-      ]
-    },
-    {
       "id": "info",
       "name": "Image Info",
       "description": "View all metadata and image properties",
@@ -6881,86 +6246,6 @@
       "disabled": false,
       "experimental": false,
       "keywords": []
-    },
-    {
-      "id": "alt-text",
-      "name": "AI Alt Text",
-      "description": "Describe an image in one sentence for alt text",
-      "category": "utilities",
-      "icon": "Captions",
-      "modality": "image",
-      "section": "image",
-      "route": "/image/alt-text",
-      "apiPath": "/api/v1/tools/image/alt-text",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": "file",
-      "executionHint": "long",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "alt text",
-        "image description",
-        "accessibility",
-        "caption",
-        "alt attribute"
-      ]
     },
     {
       "id": "compare",
@@ -7853,89 +7138,6 @@
       "keywords": []
     },
     {
-      "id": "multi-photo-extract",
-      "name": "Extract Photos",
-      "description": "Detect separate photos on a scanned album page and crop each one into its own file",
-      "category": "layout",
-      "icon": "ScanEye",
-      "modality": "image",
-      "section": "image",
-      "route": "/image/multi-photo-extract",
-      "apiPath": "/api/v1/tools/image/multi-photo-extract",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "extract photos",
-        "multi photo",
-        "album scan",
-        "photo scanner",
-        "scan album",
-        "split scanned photos",
-        "crop photos from scan",
-        "detect photos"
-      ]
-    },
-    {
       "id": "border",
       "name": "Border & Frame",
       "description": "Add borders, rounded corners, and shadows",
@@ -8082,88 +7284,6 @@
       "disabled": false,
       "experimental": false,
       "keywords": []
-    },
-    {
-      "id": "mockup-generator",
-      "name": "Mockup Generator",
-      "description": "Place a design onto a phone, laptop, poster, mug, or t-shirt template with realistic perspective",
-      "category": "layout",
-      "icon": "Frame",
-      "modality": "image",
-      "section": "image",
-      "route": "/image/mockup-generator",
-      "apiPath": "/api/v1/tools/image/mockup-generator",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "mockup",
-        "device mockup",
-        "product mockup",
-        "t-shirt",
-        "mug",
-        "poster",
-        "perspective"
-      ]
     },
     {
       "id": "circle-crop",
@@ -9395,46 +8515,6 @@
       "keywords": []
     },
     {
-      "id": "interpolate-video",
-      "name": "Interpolate Video",
-      "description": "Raise the frame rate by generating new in-between frames",
-      "category": "video-edit",
-      "icon": "Activity",
-      "modality": "video",
-      "section": "video",
-      "route": "/video/interpolate-video",
-      "apiPath": "/api/v1/tools/video/interpolate-video",
-      "acceptedInputs": [
-        ".mp4",
-        ".mov",
-        ".webm",
-        ".mkv",
-        ".avi",
-        ".m4v",
-        ".mts",
-        ".m2ts",
-        ".3gp",
-        ".flv",
-        ".wmv",
-        ".mpg",
-        ".mpeg",
-        ".ts",
-        ".ogv"
-      ],
-      "outputModality": null,
-      "executionHint": "long",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "frame interpolation",
-        "motion interpolation",
-        "60 fps",
-        "smooth video"
-      ]
-    },
-    {
       "id": "video-color",
       "name": "Video Color",
       "description": "Adjust brightness, contrast, saturation, and gamma",
@@ -9544,7 +8624,7 @@
     {
       "id": "video-loudnorm",
       "name": "Normalize Video Audio",
-      "description": "Normalize video audio to -16 LUFS for streaming and podcasts",
+      "description": "Normalize video audio volume to broadcast standard",
       "category": "video-edit",
       "icon": "Volume2",
       "modality": "video",
@@ -9578,14 +8658,13 @@
         "loudness",
         "loudnorm",
         "normalize audio",
-        "streaming",
-        "podcast"
+        "broadcast"
       ]
     },
     {
       "id": "aspect-pad",
       "name": "Aspect Pad",
-      "description": "Fit a video to a social aspect ratio with bars, blur, or crop",
+      "description": "Add solid-color bars to fit a target aspect ratio",
       "category": "video-effects",
       "icon": "RectangleHorizontal",
       "modality": "video",
@@ -9615,16 +8694,7 @@
       "shortcut": null,
       "disabled": false,
       "experimental": false,
-      "keywords": [
-        "tiktok",
-        "reels",
-        "shorts",
-        "instagram",
-        "social video",
-        "9:16",
-        "4:5",
-        "letterbox"
-      ]
+      "keywords": []
     },
     {
       "id": "blur-pad",
@@ -10332,7 +9402,7 @@
     {
       "id": "normalize-audio",
       "name": "Normalize Audio",
-      "description": "Normalize audio to -16 LUFS for streaming and podcasts",
+      "description": "Even out loudness to broadcast standard levels",
       "category": "audio-edit",
       "icon": "AudioWaveform",
       "modality": "audio",
@@ -10714,84 +9784,6 @@
       "keywords": []
     },
     {
-      "id": "waveform-to-audio",
-      "name": "Waveform to Audio",
-      "description": "Turn a waveform image back into an audio envelope",
-      "category": "audio-effects",
-      "icon": "AudioWaveform",
-      "modality": "audio",
-      "section": "audio",
-      "route": "/audio/waveform-to-audio",
-      "apiPath": "/api/v1/tools/audio/waveform-to-audio",
-      "acceptedInputs": [
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tiff",
-        ".tif",
-        ".avif",
-        ".heic",
-        ".heif",
-        ".hif",
-        ".svg",
-        ".svgz",
-        ".ico",
-        ".jxl",
-        ".jp2",
-        ".psd",
-        ".tga",
-        ".exr",
-        ".hdr",
-        ".dng",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".nrw",
-        ".arw",
-        ".orf",
-        ".rw2",
-        ".raf",
-        ".pef",
-        ".3fr",
-        ".iiq",
-        ".srw",
-        ".x3f",
-        ".rwl",
-        ".gpr",
-        ".fff",
-        ".mrw",
-        ".mef",
-        ".kdc",
-        ".dcr",
-        ".erf",
-        ".ptx",
-        ".ppm",
-        ".pgm",
-        ".pbm",
-        ".qoi",
-        ".dds",
-        ".fits",
-        ".dpx",
-        ".apng",
-        ".cur",
-        ".eps"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "waveform to sound",
-        "waveform to audio",
-        "waveform sonification"
-      ]
-    },
-    {
       "id": "audio-metadata",
       "name": "Audio Metadata",
       "description": "View, edit, or strip audio tags (ID3)",
@@ -10886,7 +9878,6 @@
       "experimental": false,
       "keywords": [
         "compress pdf",
-        "compress pdf size",
         "shrink pdf",
         "reduce pdf size",
         "pdf compressor",
@@ -11183,36 +10174,6 @@
       "keywords": []
     },
     {
-      "id": "unlock-office",
-      "name": "Unlock Office File",
-      "description": "Remove sheet and workbook protection, or decrypt with a known password",
-      "category": "pdf-security",
-      "icon": "FileLock2",
-      "modality": "document",
-      "section": "files",
-      "route": "/files/unlock-office",
-      "apiPath": "/api/v1/tools/files/unlock-office",
-      "acceptedInputs": [
-        ".xlsx",
-        ".docx",
-        ".pptx"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "unlock excel",
-        "remove sheet password",
-        "unprotect workbook",
-        "excel password",
-        "unlock docx",
-        "office file protected"
-      ]
-    },
-    {
       "id": "repair-pdf",
       "name": "Repair PDF",
       "description": "Attempt to repair a damaged or corrupted PDF",
@@ -11468,7 +10429,7 @@
     {
       "id": "redact-pdf",
       "name": "Redact PDF",
-      "description": "Permanently remove text, or any area you draw, from a PDF (verified true redaction)",
+      "description": "Permanently remove text occurrences (verified true redaction)",
       "category": "pdf-edit",
       "icon": "EyeOff",
       "modality": "document",
@@ -11486,11 +10447,7 @@
       "experimental": false,
       "keywords": [
         "edit pdf",
-        "modify pdf",
-        "black out",
-        "redact area",
-        "censor",
-        "white out"
+        "modify pdf"
       ]
     },
     {
@@ -11528,64 +10485,6 @@
       ]
     },
     {
-      "id": "annotate-pdf",
-      "name": "Annotate PDF",
-      "description": "Add text boxes, rectangles and lines anywhere on a PDF",
-      "category": "pdf-edit",
-      "icon": "PenLine",
-      "modality": "document",
-      "section": "pdf",
-      "route": "/pdf/annotate-pdf",
-      "apiPath": "/api/v1/tools/pdf/annotate-pdf",
-      "acceptedInputs": [
-        ".pdf"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "add text to pdf",
-        "write on pdf",
-        "type on pdf",
-        "draw on pdf",
-        "text box",
-        "rectangle",
-        "line",
-        "markup",
-        "pdf editor",
-        "edit pdf",
-        "modify pdf"
-      ]
-    },
-    {
-      "id": "fill-pdf-form",
-      "name": "Fill PDF Form",
-      "description": "Type into a PDF's form fields and flatten the result",
-      "category": "pdf-edit",
-      "icon": "FilePen",
-      "modality": "document",
-      "section": "pdf",
-      "route": "/pdf/fill-pdf-form",
-      "apiPath": "/api/v1/tools/pdf/fill-pdf-form",
-      "acceptedInputs": [
-        ".pdf"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "fill pdf",
-        "fillable form",
-        "acroform"
-      ]
-    },
-    {
       "id": "pdf-to-text",
       "name": "PDF to Text",
       "description": "Extract plain text from a PDF",
@@ -11605,33 +10504,6 @@
       "disabled": false,
       "experimental": false,
       "keywords": []
-    },
-    {
-      "id": "pdf-to-excel",
-      "name": "PDF to Excel",
-      "description": "Extract a PDF's tables into a spreadsheet, one sheet per table",
-      "category": "doc-convert",
-      "icon": "FileSpreadsheet",
-      "modality": "document",
-      "section": "pdf",
-      "route": "/pdf/pdf-to-excel",
-      "apiPath": "/api/v1/tools/pdf/pdf-to-excel",
-      "acceptedInputs": [
-        ".pdf"
-      ],
-      "outputModality": "file",
-      "executionHint": "long",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "pdf to xlsx",
-        "pdf to excel",
-        "extract tables",
-        "table extraction",
-        "pdf table"
-      ]
     },
     {
       "id": "pdf-to-markdown",
@@ -11681,34 +10553,6 @@
       "disabled": false,
       "experimental": false,
       "keywords": []
-    },
-    {
-      "id": "extract-pdf-images",
-      "name": "Extract Images from PDF",
-      "description": "Pull the embedded pictures out of a PDF at their native resolution",
-      "category": "pdf-edit",
-      "icon": "Images",
-      "modality": "document",
-      "section": "pdf",
-      "route": "/pdf/extract-pdf-images",
-      "apiPath": "/api/v1/tools/pdf/extract-pdf-images",
-      "acceptedInputs": [
-        ".pdf"
-      ],
-      "outputModality": "image",
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "extract images from pdf",
-        "pdf image extractor",
-        "images out of pdf",
-        "pull pictures from pdf",
-        "pdf pictures",
-        "pdf image download"
-      ]
     },
     {
       "id": "pdf-metadata",
@@ -11781,34 +10625,6 @@
       "experimental": false,
       "keywords": [
         "htm"
-      ]
-    },
-    {
-      "id": "docx-to-markdown",
-      "name": "Word to Markdown",
-      "description": "Turn a Word document into Markdown. Documents with images come back as a ZIP with a media folder",
-      "category": "doc-convert",
-      "icon": "FileCode",
-      "modality": "document",
-      "section": "files",
-      "route": "/files/docx-to-markdown",
-      "apiPath": "/api/v1/tools/files/docx-to-markdown",
-      "acceptedInputs": [
-        ".docx"
-      ],
-      "outputModality": "file",
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "docx to md",
-        "word to markdown",
-        "docx2md",
-        "markdown",
-        "md",
-        "llm"
       ]
     },
     {
@@ -11925,7 +10741,7 @@
     {
       "id": "chart-maker",
       "name": "Chart Maker",
-      "description": "Create bar, line, or pie charts from CSV or JSON data",
+      "description": "Create bar, line, or pie charts from CSV or JSON data, up to 100 rows",
       "category": "data",
       "icon": "BarChart3",
       "modality": "file",
@@ -11983,31 +10799,6 @@
         ".csv",
         ".tsv",
         ".json"
-      ],
-      "outputModality": null,
-      "executionHint": "fast",
-      "maxInputSizeMB": null,
-      "shortcut": null,
-      "disabled": false,
-      "experimental": false,
-      "keywords": [
-        "tsv"
-      ]
-    },
-    {
-      "id": "csv-to-sql",
-      "name": "CSV / Excel to SQL",
-      "description": "Convert CSV, TSV, or Excel data into SQL CREATE TABLE and INSERT statements",
-      "category": "data",
-      "icon": "Database",
-      "modality": "file",
-      "section": "files",
-      "route": "/files/csv-to-sql",
-      "apiPath": "/api/v1/tools/files/csv-to-sql",
-      "acceptedInputs": [
-        ".csv",
-        ".tsv",
-        ".xlsx"
       ],
       "outputModality": null,
       "executionHint": "fast",
@@ -12104,8 +10895,7 @@
         ".md",
         ".markdown",
         ".csv",
-        ".log",
-        ".eml"
+        ".log"
       ],
       "outputModality": null,
       "executionHint": "fast",
@@ -12118,8 +10908,6 @@
         "combine",
         "markdown",
         "join",
-        "email",
-        "eml",
         "log"
       ]
     },

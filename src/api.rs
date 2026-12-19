@@ -386,7 +386,10 @@ async fn run_tool(
                 settings = serde_json::from_str(&text)
                     .map_err(|e| ApiError::bad_request(format!("Invalid settings: {e}")))?;
             }
-        } else if name == "file" || name == "files" || name == "input" || name == "image" {
+        } else if field.file_name().is_some() {
+            // Toute partie fichier est une entree, quel que soit son nom :
+            // les outils multi-entrees (merge-csvs, collage) envoient plusieurs
+            // fichiers dans la meme requete.
             let filename = field
                 .file_name()
                 .map(|n| util::sanitize_filename(n))
