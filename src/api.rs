@@ -498,6 +498,7 @@ fn rate_limit_of(
             | "/api/v1/upload"
             | "/api/v1/files/download" => return Some((60, minute)),
             "/api/v1/fetch-urls" => return Some((200, Duration::from_secs(3600))),
+        "/api/v1/feedback" => return Some((10, minute)),
             "/api/auth/login" => {
                 let max = if cfg.login_attempt_limit == 0 {
                     illimite

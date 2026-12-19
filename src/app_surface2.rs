@@ -624,14 +624,35 @@ pub async fn feedback(
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
     let _user = require_user(&state, &headers)?;
-    let message = match body.get("source").and_then(|value| value.as_str()) {
-        None => Some("Required".to_string()),
+    let source = body.get("source").and_then(|value| value.as_str());
+    let mut issue: Option<(&str, String)> = match source {
+        None => Some(("source", "Required".to_string())),
         Some(value) if FEEDBACK_SOURCES.contains(&value) => None,
-        Some(value) => Some(format!(
-            "Invalid enum value. Expected 'global' | 'tool_result' | 'failed_job' | 'admin_installer' | 'search_miss' | 'onboarding', received '{value}'"
+        Some(value) => Some((
+            "source",
+            format!(
+                "Invalid enum value. Expected 'global' | 'tool_result' | 'failed_job' | 'admin_installer' | 'search_miss' | 'onboarding', received '{value}'"
+            ),
         )),
     };
-    if let Some(message) = message {
+    // Le retour doit porter une note, un type ou un message.
+    if issue.is_none() {
+        let has_text = body
+            .get("message")
+            .and_then(|value| value.as_str())
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false);
+        let has_choice = ["sentiment", "feedbackType", "installMethod", "usageType", "searchQuery"]
+            .iter()
+            .any(|key| body.get(*key).map(|value| !value.is_null()).unwrap_or(false));
+        if !has_text && !has_choice {
+            issue = Some((
+                "message",
+                "Feedback must include a rating, type, or message.".to_string(),
+            ));
+        }
+    }
+    if let Some((path, message)) = issue {
         let mut error = ApiError::new(
             StatusCode::BAD_REQUEST,
             "VALIDATION_ERROR",
@@ -639,7 +660,7 @@ pub async fn feedback(
         );
         error.extra.insert(
             "details".to_string(),
-            json!([{ "path": "source", "message": message }]),
+            json!([{ "path": path, "message": message }]),
         );
         return Err(error);
     }
