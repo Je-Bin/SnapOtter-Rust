@@ -230,9 +230,20 @@ async fn feature_gate(
     }
     let path = request.uri().path();
     if request.method() == axum::http::Method::POST && is_multipart_route(path) {
+        let content_length = request
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok());
         match content_type_of(request.headers()) {
+            None if content_length.unwrap_or(0) == 0 => {
+                // Requete sans corps : l amont tente de le lire et echoue.
+                let mut error = ApiError::bad_request("Failed to parse multipart request");
+                error.details = Some("the request is not multipart".to_string());
+                return error.into_response();
+            }
             None => {
-                // L amont ne reconnait pas le type de la requete : 415.
+                // Le type de la requete est inconnu : 415.
                 return ApiError::new(
                     StatusCode::UNSUPPORTED_MEDIA_TYPE,
                     "UNSUPPORTED_MEDIA_TYPE",
@@ -244,7 +255,7 @@ async fn feature_gate(
                 // Le type est connu mais ce n est pas un envoi multipart :
                 // l amont echoue en analysant le corps.
                 let mut error = ApiError::bad_request("Failed to parse multipart request");
-                error.details = Some("the request is not multipart/form-data".to_string());
+                error.details = Some("the request is not multipart".to_string());
                 return error.into_response();
             }
             Some(_) => {}
