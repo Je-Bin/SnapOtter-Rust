@@ -1200,7 +1200,9 @@ def main():
     compare_get("/api/v1/config/locale", "config/locale")
     compare_get("/api/v1/preferences", "preferences")
     compare_settings()
-    compare_get("/api/v1/files", "files")
+    # La bibliotheque contient les fichiers de chaque instance : on compare
+    # la forme de la reponse, pas son contenu.
+    compare_get("/api/v1/files", "files", compare_values=False)
     compare_library()
     compare_get("/api/v1/api-keys", "api-keys")
     return 0
