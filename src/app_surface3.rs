@@ -165,6 +165,8 @@ pub async fn pipeline_save(
         return Err(ApiError::forbidden("Insufficient permissions"));
     }
     let (name, description, steps) = crate::app_surface2::validate_pipeline(&body)?;
+    // La reponse reprend les etapes telles qu envoyees, comme l amont.
+    let steps_json = body.get("steps").cloned().unwrap_or(Value::Array(Vec::new()));
     // Chaque etape doit designer un outil connu.
     for (index, (tool_id, _)) in steps.iter().enumerate() {
         if crate::tools::handler(tool_id).is_none() {
@@ -193,7 +195,7 @@ pub async fn pipeline_save(
             "id": id,
             "name": name,
             "description": description,
-            "steps": steps,
+            "steps": steps_json,
             "createdAt": created_at,
         })),
     )

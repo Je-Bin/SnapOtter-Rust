@@ -431,19 +431,21 @@ annexes (`passport-photo/analyze`, `remove-background/effects`), qui
 atteignent le repli. La garde est donc appliquee au routeur final, apres
 le repli, et non aux seules routes d outils.
 
-**Les corps JSON sont lus sans exiger `Content-Type`.** L'amont lit un corps
-JSON sans en-tete de type de contenu et repond 400 `Invalid request body`
-quand il est illisible ; le port fait de meme sur les routes a corps JSON
-(generation de QR et de codes-barres, capture d'ecran, pipelines,
-telechargement groupe, suppression par lot, recherche d'URL) au lieu de
-repondre 415.
-**Les corps JSON vides repondent comme un reglage manquant.** Quand le corps
-est vide, l amont repond 400 `Invalid settings` avec le detail `Required` ;
-quand il est illisible, 400 `Invalid request body`. Le port fait de meme sur
-les huit routes a corps JSON (les quatre outils a contrat JSON, la
-generation de QR et de codes-barres, la capture d'ecran, l'enregistrement
-d'un pipeline, le telechargement groupe, la suppression par lot et la
-recherche d'URL).
+**Les corps JSON sont lus comme l amont.** Le type de contenu decide :
+absent ou different de JSON, la reponse est 415 `Unsupported Media Type` ;
+un corps JSON vide donne 400 `Invalid settings` (le reglage manque) ; un
+corps JSON malforme donne 400 `Malformed JSON in request body`. Le port
+reproduit ces trois reponses sur les huit routes a corps JSON (les quatre
+outils a contrat JSON, la generation de QR et de codes-barres, la capture
+d'ecran, l'enregistrement d'un pipeline, le telechargement groupe, la
+suppression par lot et la recherche d'URL).
+
+**Un pipeline enregistre est valide comme en amont.** Le nom est obligatoire
+(1 a 100 caracteres), la description est facultative (500 caracteres maximum),
+et les etapes portent chacune un `toolId` et un objet de reglages, avec au
+moins une etape. Un refus repond 400 `Invalid pipeline definition` suivi du
+tableau des details, ou chaque entree nomme le chemin fautif et le
+message : `steps.0.toolId`, `Required`.
 
 ### Les versions des moteurs
 
@@ -503,8 +505,8 @@ d'images, qui change entre les versions de ffmpeg, pas la logique de l'outil.
 
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
-| Image Docker | 8,28 Go | **780 Mo** |
-| Memoire au repos | 750–800 Mio | **3,3–9,2 Mio** |
+| Image Docker | 8,28 Go | **2,85 Go** |
+| Memoire au repos | 788–790 Mio | **25,8 Mio** |
 | Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 

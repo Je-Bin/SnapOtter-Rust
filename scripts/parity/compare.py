@@ -564,7 +564,10 @@ def compare_json_body_tool(path, body, label):
         # Un outil rapide repond 200 quand il finit dans la fenetre
         # synchrone, 202 quand le depassement est franc ; les deux
         # signifient que le fichier est produit, et il est compare.
+        # Les cles de reponse different aussi : une enveloppe de job,
+        # une reponse directe.
         meme_statut = True
+        memes_cles = True
     amont_png = decode_png(blobs["amont"]) if blobs.get("amont") else None
     rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
     ecart = pixel_difference(amont_png, rust_png)
@@ -631,7 +634,10 @@ def compare_tool(section, tool, settings, sample, label):
         # Un outil rapide repond 200 quand il finit dans la fenetre
         # synchrone, 202 quand le depassement est franc ; les deux
         # signifient que le fichier est produit, et il est compare.
+        # Les cles de reponse different aussi : une enveloppe de job,
+        # une reponse directe.
         meme_statut = True
+        memes_cles = True
     amont_png = decode_png(blobs["amont"]) if blobs.get("amont") else None
     rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
     ecart = pixel_difference(amont_png, rust_png)
