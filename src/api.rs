@@ -181,7 +181,15 @@ pub(crate) fn parse_json_body(
 /// Les routes qui recoivent un envoi multipart.
 fn is_multipart_route(path: &str) -> bool {
     // Parmi les outils, trois routes recoivent un corps JSON.
-    const JSON_TOOLS: [&str; 3] = ["qr-generate", "barcode-generate", "html-to-image"];
+    const JSON_TOOLS: [&str; 7] = [
+        "qr-generate",
+        "barcode-generate",
+        "html-to-image",
+        "base64",
+        "convert-case",
+        "aspect-ratio-calculator",
+        "proportion-calculator",
+    ];
     if let Some(rest) = path.strip_prefix("/api/v1/tools/") {
         let segments: Vec<&str> = rest.split('/').filter(|part| !part.is_empty()).collect();
         if segments.len() >= 2 && JSON_TOOLS.contains(&segments[1]) {
