@@ -128,7 +128,7 @@ impl IntoResponse for ApiError {
 /// Construit le routeur.
 pub fn router(state: AppState) -> Router {
     let base = state.cfg.base_path.clone();
-    Router::new()
+    let mut router = Router::new()
         .route(&format!("{base}/api/v1/health"), get(health))
         .route(&format!("{base}/api/auth/login"), post(login))
         .route(&format!("{base}/api/auth/logout"), post(logout))
@@ -163,6 +163,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route(&format!("{base}/api/v1/config/auth"), get(app_surface::config_auth))
         .route(&format!("{base}/api/v1/config/locale"), get(app_surface::config_locale))
+        .route(&format!("{base}/api/auth/session"), get(app_surface::session))
+        .route(&format!("{base}/api/v1/features"), get(app_surface::list_features))
         .route(
             &format!("{base}/api/v1/preferences"),
             get(app_surface::get_preferences).put(app_surface::put_preferences),
@@ -180,7 +182,22 @@ pub fn router(state: AppState) -> Router {
             &format!("{base}/api/v1/api-keys/{{id}}"),
             axum::routing::delete(app_surface::delete_api_key),
         )
-        .with_state(state)
+        .with_state(state);
+
+    // Le front statique est servi en repli : les routes d'API, qui sont
+    // enregistrees plus haut, gardent la priorite.
+    let web_root = crate::web::web_dist_dir();
+    if crate::web::is_available(&web_root) {
+        if let Some(web) = crate::web::WebDist::load(&web_root, &base) {
+            router = router.fallback_service(web.router());
+        }
+    } else {
+        tracing::warn!(
+            "aucun build statique trouve dans {} : l'API seule est servie",
+            web_root.display()
+        );
+    }
+    router
 }
 
 /// Lit le jeton de session : cookie "snapotter-session" ou en-tete Bearer.

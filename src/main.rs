@@ -19,6 +19,7 @@ mod storage;
 mod tools;
 mod users;
 mod util;
+mod web;
 
 use std::sync::Arc;
 

@@ -852,6 +852,8 @@ def main():
 
     # Surface applicative : routes GET comparees entre l'amont et le port.
     compare_get("/api/v1/config/auth", "config/auth")
+    compare_get("/api/auth/session", "auth/session")
+    compare_get("/api/v1/features", "features")
     compare_get("/api/v1/config/locale", "config/locale")
     compare_get("/api/v1/preferences", "preferences")
     compare_settings()

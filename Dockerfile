@@ -58,6 +58,9 @@ RUN curl -fsSL -o /tmp/pdfcpu.tar.xz \
 
 COPY --from=builder /out/snapotter-rs /usr/local/bin/snapotter-rs
 
+# Le front statique amont (AGPL, voir NOTICE).
+COPY web /usr/local/share/snapotter-web
+
 # L'utilisateur n'est pas root : le conteneur ne fait que lire ses donnees
 # et ecrire dans /data.
 RUN useradd --system --uid 10001 --home /data --shell /usr/sbin/nologin snapotter \

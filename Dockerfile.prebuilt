@@ -38,6 +38,10 @@ RUN curl -fsSL -o /tmp/pdfcpu.tar.xz \
 
 COPY target/x86_64-unknown-linux-musl/release/snapotter-rs /usr/local/bin/snapotter-rs
 
+# Le front statique amont (AGPL, voir NOTICE). Son absence n'empeche pas
+# l'API de fonctionner : le serveur sert alors l'API seule.
+COPY web /usr/local/share/snapotter-web
+
 RUN useradd --system --uid 10001 --home /data --shell /usr/sbin/nologin snapotter \
     && mkdir -p /data /tmp/workspace \
     && chown -R snapotter:snapotter /data /tmp/workspace

@@ -26,6 +26,7 @@ in-process, memes binaires systeme.
 | 7 — Presets de conversion | 112 outils derives des outils de base (jpg-to-png, m4a-to-mp3, mp4-to-gif, compress-image-to-100kb...) | **livre** (112/303) |
 | 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **144 cas, 140 OK** | **livre** |
 | 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (12 Mo), compose de deploiement, pdfcpu embarque | **livre** |
+| 9 bis — Front | le build statique amont est servi en repli (repli SPA, meme balise base) ; l'API seule reste servie s'il est absent | **livre** |
 | 10 — Packs de fonctions IA | les 18 outils qui exigent un modele non installe repondent 501 FEATURE_NOT_INSTALLED, comme l'amont | **livre** |
 | 11 — Surface applicative | OIDC, config/auth, config/locale, preferences, reglages (politique fermee), comptes, bibliotheque de fichiers, cles d'API | **livre** (partiel) |
 | 12 — Outils restants | collages, QR, OCR, LibreOffice, pandoc, documents, texte sur image avance | a faire (~49) |

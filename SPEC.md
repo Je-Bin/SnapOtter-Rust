@@ -311,3 +311,13 @@ Le front amont est une SPA React de 139 000 lignes. Deux pistes :
 
 Le backend est identique dans les deux cas : c'est lui qui porte 320 outils,
 461 routes, la base et la file de jobs.
+
+**La piste (A) est implementee.** Le serveur Rust sert le build statique
+(src/web.rs), avec les memes regles que l'amont : index.html a la racine
+et sur les routes de page, repli SPA, fichiers servis tels quels, reponse
+JSON 404 sur les routes /api/ inconnues, et balise base corrigee du
+prefixe de deploiement. Le build n'est pas versionne (c'est un artefact) :
+web/README.md explique comment le recuperer depuis le conteneur amont.
+
+Quand le build est absent, l'API seule est servie : le serveur le signale
+dans ses journaux et continue de repondre sur /api/.

@@ -340,6 +340,147 @@ fn authority_label(authority: settings_policy::Authority) -> String {
     }
 }
 
+/// GET /api/auth/session : la session courante.
+///
+/// Sans authentification, l'amont renvoie un utilisateur administrateur
+/// anonyme ; avec elle, il renvoie l'utilisateur du jeton et la date
+/// d'expiration de la session.
+pub async fn session(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<axum::response::Response, ApiError> {
+    if !state.cfg.auth_enabled {
+        return Ok(axum::Json(json!({
+            "user": {
+                "id": "anonymous",
+                "username": "anonymous",
+                "role": "admin",
+                "mustChangePassword": false,
+                "permissions": permissions::permissions_for_role("admin"),
+            },
+            "expiresAt": Value::Null,
+        }))
+        .into_response());
+    }
+    let Some(token) = crate::api::session_token(&headers) else {
+        return Err(ApiError::new(
+            axum::http::StatusCode::UNAUTHORIZED,
+            "AUTH_REQUIRED",
+            "No session token provided",
+        ));
+    };
+    let session_hash = auth::hash_session_token(&token);
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let row: Option<(String, String, String, i64, String, Option<String>, Option<String>, i64, i64, String, Option<String>)> = conn
+        .query_row(
+            "SELECT u.id, u.username, u.role, u.must_change_password, u.auth_provider,
+                    u.email, u.external_id, u.totp_enabled,
+                    CASE WHEN u.password_hash IS NULL OR u.password_hash = '' THEN 0 ELSE 1 END,
+                    s.expires_at, s.id_token
+             FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.id = ?1",
+            rusqlite::params![session_hash],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
+                    row.get(9)?,
+                    row.get(10)?,
+                ))
+            },
+        )
+        .ok();
+    let Some((id, username, role, must_change, provider, email, external_id, totp, has_password, expires_at, id_token)) =
+        row
+    else {
+        return Err(ApiError::new(
+            axum::http::StatusCode::UNAUTHORIZED,
+            "AUTH_REQUIRED",
+            "Session expired or invalid",
+        ));
+    };
+    // Une session expiree est supprimee, comme en amont.
+    if expires_at.as_str() <= util::now_iso().as_str() {
+        let _ = conn.execute(
+            "DELETE FROM sessions WHERE id = ?1",
+            rusqlite::params![session_hash],
+        );
+        return Err(ApiError::new(
+            axum::http::StatusCode::UNAUTHORIZED,
+            "AUTH_REQUIRED",
+            "Session expired or invalid",
+        ));
+    }
+    let login_method = if id_token.is_some() {
+        "oidc"
+    } else if provider == "saml" {
+        "saml"
+    } else {
+        "local"
+    };
+    let provider = if provider.is_empty() {
+        "local".to_string()
+    } else {
+        provider
+    };
+    Ok(axum::Json(json!({
+        "user": {
+            "id": id,
+            "username": username,
+            "role": role,
+            "mustChangePassword": if state.cfg.skip_must_change_password { false } else { must_change != 0 },
+            "permissions": permissions::permissions_for_role(&role),
+            "authProvider": provider,
+            "loginMethod": login_method,
+            "email": email,
+            "hasLocalPassword": has_password != 0,
+            "hasOidcLink": provider == "oidc" && external_id.map(|v| !v.is_empty()).unwrap_or(false),
+            "totpEnabled": totp != 0,
+        },
+        "expiresAt": expires_at,
+    }))
+    .into_response())
+}
+
+/// GET /api/v1/features : l'etat des packs de fonctions.
+///
+/// Le port n'installe pas de pack : seul l'OCR est present, comme sur
+/// l'instance en service.
+pub async fn list_features(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<axum::response::Response, ApiError> {
+    require_user(&state, &headers)?;
+    let bundles: Vec<Value> = crate::feature_status::BUNDLES
+        .iter()
+        .map(|bundle| {
+            let installed = crate::feature_status::bundle_is_installed(bundle.id);
+            json!({
+                "id": bundle.id,
+                "name": bundle.name,
+                "description": bundle.description,
+                "status": if installed { "installed" } else { "not_installed" },
+                "installedVersion": if installed { Value::String("bundled".to_string()) } else { Value::Null },
+                "estimatedSize": bundle.estimated_size,
+                "enablesTools": bundle.enables_tools,
+                "progress": Value::Null,
+                "error": Value::Null,
+            })
+        })
+        .collect();
+    Ok(axum::Json(json!({ "bundles": bundles, "upscaleCpuMaxMp": Value::Null })).into_response())
+}
+
 /// GET /api/v1/files : la bibliotheque de fichiers de l'utilisateur.
 pub async fn list_files(
     State(state): State<AppState>,
