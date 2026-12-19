@@ -305,6 +305,8 @@ pub struct MediaInfo {
     pub has_audio: bool,
     pub has_video: bool,
     pub audio_bits_per_sample: Option<u32>,
+    /// Nombre de canaux de la piste audio.
+    pub audio_channels: Option<u32>,
     pub audio_sample_fmt: Option<String>,
     /// Nom du conteneur tel que ffprobe le rapporte (wav, mp4...).
     pub container: String,
@@ -384,6 +386,9 @@ pub fn probe_media(path: &Path) -> Result<MediaInfo, ToolError> {
             match stream.get("codec_type").and_then(|c| c.as_str()) {
                 Some("audio") => {
                     info.has_audio = true;
+                    if info.audio_channels.is_none() {
+                        info.audio_channels = stream.get("channels").and_then(|c| c.as_u64()).map(|c| c as u32);
+                    }
                     if info.audio_sample_rate.is_none() {
                         info.audio_sample_rate = stream
                             .get("sample_rate")
@@ -419,7 +424,7 @@ pub fn probe_media(path: &Path) -> Result<MediaInfo, ToolError> {
 }
 
 /// Ecrit l'entree dans le repertoire de travail et rend son chemin.
-fn stage_input(ctx: &ToolContext, index: usize, filename: &str, data: &[u8]) -> Result<PathBuf, ToolError> {
+pub fn stage_input(ctx: &ToolContext, index: usize, filename: &str, data: &[u8]) -> Result<PathBuf, ToolError> {
     let safe: String = filename
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' { c } else { '_' })
@@ -432,7 +437,7 @@ fn stage_input(ctx: &ToolContext, index: usize, filename: &str, data: &[u8]) -> 
 }
 
 /// Nom de base d'un fichier (sans extension).
-fn base_name(filename: &str) -> String {
+pub fn base_name(filename: &str) -> String {
     filename
         .rsplit_once('.')
         .map(|(stem, _)| stem.to_string())
@@ -440,7 +445,7 @@ fn base_name(filename: &str) -> String {
 }
 
 /// Extension d'un fichier, point compris.
-fn extension_of(filename: &str) -> String {
+pub fn extension_of(filename: &str) -> String {
     match filename.rsplit_once('.') {
         Some((_, ext)) => format!(".{}", ext.to_ascii_lowercase()),
         None => String::new(),
@@ -462,7 +467,7 @@ pub fn metadata_payload(info: &MediaInfo) -> Value {
 }
 
 /// Rend le media produit par un outil.
-fn media_output(filename: &str, content_type: &str, path: &Path) -> Result<ToolOutcome, ToolError> {
+pub fn media_output(filename: &str, content_type: &str, path: &Path) -> Result<ToolOutcome, ToolError> {
     let data = std::fs::read(path).map_err(|e| ToolError::failed(e.to_string()))?;
     Ok(ToolOutcome::File(ToolOutput {
         filename: filename.to_string(),

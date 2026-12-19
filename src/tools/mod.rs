@@ -15,6 +15,7 @@ pub mod image_family;
 pub mod image_filters;
 pub mod image_ops2;
 pub mod image_ops3;
+pub mod media_extra;
 pub mod media_ops;
 pub mod media_ops2;
 pub mod media_ops3;
@@ -179,6 +180,18 @@ impl ToolError {
             details: Some(details.into()),
         }
     }
+
+    /// Entree correcte mais non traitable, sans detail technique : certaines
+    /// routes amont repondent 422 avec le seul message.
+    pub fn unprocessable_plain(message: impl Into<String>) -> Self {
+        Self {
+            kind: ToolErrorKind::Unprocessable,
+            message: message.into(),
+            path: None,
+            code: None,
+            details: None,
+        }
+    }
 }
 
 impl std::fmt::Display for ToolError {
@@ -232,6 +245,17 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils video et audio supplementaires (ffmpeg).
+        "crop-video" => Some(Arc::new(media_extra::CropVideo)),
+        "change-fps" => Some(Arc::new(media_extra::ChangeFps)),
+        "reverse-video" => Some(Arc::new(media_extra::ReverseVideo)),
+        "video-loudnorm" => Some(Arc::new(media_extra::VideoLoudnorm)),
+        "aspect-pad" => Some(Arc::new(media_extra::AspectPad)),
+        "blur-pad" => Some(Arc::new(media_extra::BlurPad)),
+        "audio-channels" => Some(Arc::new(media_extra::AudioChannels)),
+        "pitch-shift" => Some(Arc::new(media_extra::PitchShift)),
+        "replace-audio" => Some(Arc::new(media_extra::ReplaceAudio)),
+        "video-to-frames" => Some(Arc::new(media_extra::VideoToFrames)),
         // Outils PDF supplementaires (pdfcpu + Ghostscript).
         "crop-pdf" => Some(Arc::new(pdf_extra::CropPdf)),
         "resize-pdf-pages" => Some(Arc::new(pdf_extra::ResizePdfPages)),

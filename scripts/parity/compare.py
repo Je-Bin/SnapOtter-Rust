@@ -673,6 +673,21 @@ def main():
     compare_tool("audio", "audio-metadata", {"strip": True}, audio_sample,
                  "audio/audio-metadata")
     compare_tool("video", "merge-videos", {}, [video_sample, video_sample], "video/merge-videos")
+
+    # Outils video et audio supplementaires.
+    compare_tool("video", "crop-video", {"width": 160, "height": 120}, video_sample,
+                 "video/crop-video")
+    compare_tool("video", "change-fps", {"fps": 15}, video_sample, "video/change-fps")
+    compare_tool("video", "reverse-video", {}, video_sample, "video/reverse-video")
+    compare_tool("video", "video-loudnorm", {}, video_sample, "video/video-loudnorm")
+    compare_tool("video", "aspect-pad", {"target": "1:1", "color": "#101010"},
+                 video_sample, "video/aspect-pad")
+    compare_tool("video", "blur-pad", {"target": "16:9", "blur": 10}, video_sample,
+                 "video/blur-pad")
+    compare_tool("video", "video-to-frames", {"fps": 1}, video_sample, "video/video-to-frames")
+    compare_tool("audio", "audio-channels", {"mode": "stereo-to-mono"}, audio_sample,
+                 "audio/audio-channels")
+    compare_tool("audio", "pitch-shift", {"semitones": 2}, audio_sample, "audio/pitch-shift")
     compare_tool("audio", "merge-audio", {}, [audio_sample, audio_sample], "audio/merge-audio")
     compare_tool("video", "compress-video", {"quality": "strong"}, video_sample,
                  "video/compress-video")

@@ -22,12 +22,13 @@ in-process, memes binaires systeme.
 | 5 — Outils PDF | merge-pdf, split-pdf, rotate-pdf, extract-pages, remove-pages, protect-pdf, unlock-pdf, repair-pdf, linearize-pdf, pdf-to-image, image-to-pdf (qpdf + Ghostscript + apercus) | **livre** (11/303) |
 | 5 bis — Outils PDF (pdfcpu) | crop-pdf, resize-pdf-pages, nup-pdf, booklet-pdf, watermark-pdf, pdf-page-numbers, flatten-pdf, grayscale-pdf, pdfa-convert, compress-pdf (pdfcpu v0.13.0 + Ghostscript) | **livre** (10/303) |
 | 6 — Outils video / audio | convert, resize, rotate, mute, merge, compress, vitesse, decoupe, fondu, silences, normalisation, GIF, sous-titres, forme d'onde, sonnerie, metadonnees | **livre** (26/303) |
+| 6 bis — Outils video / audio (ffmpeg) | crop-video, change-fps, reverse-video, video-loudnorm, aspect-pad, blur-pad, audio-channels, pitch-shift, replace-audio, video-to-frames | **livre** (10/303) |
 | 7 — Presets de conversion | 112 outils derives des outils de base (jpg-to-png, m4a-to-mp3, mp4-to-gif, compress-image-to-100kb...) | **livre** (112/303) |
-| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **126 cas, 122 OK** | **livre** |
+| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **135 cas, 131 OK** | **livre** |
 | 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (12 Mo), compose de deploiement, pdfcpu embarque | **livre** |
 | 10 — Packs de fonctions IA | les 18 outils qui exigent un modele non installe repondent 501 FEATURE_NOT_INSTALLED, comme l'amont | **livre** |
 | 11 — Surface applicative | OIDC, config/auth, config/locale, preferences, reglages (politique fermee), comptes, bibliotheque de fichiers, cles d'API | **livre** (partiel) |
-| 12 — Outils restants | collages, QR, OCR, LibreOffice, pandoc, sous-titres video, texte sur image avance | a faire (~60) |
+| 12 — Outils restants | collages, QR, OCR, LibreOffice, pandoc, sous-titres video, texte sur image avance | a faire (~55) |
 | 13 — Surface applicative (suite) | batch, pipelines, partages, planning, admin, MCP, i18n | a faire |
 | 14 — Front | service du build amont (piste A) ou reecriture Rust (piste B) | **cadrage a trancher** |
 | 15 — Publication GitHub | depot public AGPL-3.0 avec attribution | a faire |

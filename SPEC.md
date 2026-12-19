@@ -206,6 +206,19 @@ Dix outils PDF sont portes, avec les memes commandes que l'amont :
 L'image embarque pdfcpu, avec verification de la somme SHA-256 de
 l'archive officielle.
 
+### Outils video et audio supplementaires portes
+
+Dix outils video et audio sont portes, avec les memes filtres ffmpeg que
+l'amont : recadrage (`crop`), cadence (`fps`), inversion (`reverse` et
+`areverse`), normalisation (`loudnorm=I=-16:TP=-1.5:LRA=11` avec
+retour a la frequence source), paddings (`pad` et `gblur` sur fond
+flou), canaux (`-ac` et `pan=stereo|c0=c1|c1=c0`), transposition de
+hauteur (`rubberband=pitch=`), remplacement de piste audio et extraction
+d'images en archive ZIP.
+
+Le canevas de padding est calcule comme en amont : la plus grande
+dimension est respectee et les deux cotes sont rendues paires.
+
 ### Les erreurs de traitement
 
 L'amont repond `422 UNPROCESSABLE_ENTITY` avec `{ error: "Processing
