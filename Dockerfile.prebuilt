@@ -96,22 +96,18 @@ RUN curl -fsSL -o /tmp/caire.tar.gz \
 # produit une duree video legerement differente).
 #
 # L artefact vient de la branche 8.1 des builds communautaires : il est
-# republie regulierement, son empreinte change donc a chaque fois. La
-# construction verifie le telechargement contre le digest publie par GitHub
-# pour l asset, plutot que contre une empreinte figee ici (qui perimerait).
+# republie quand cette branche est reconstruite, son empreinte change donc.
+# Celle-ci est celle de l artefact courant ; quand la construction echoue
+# sur l empreinte, scripts/build/refresh_digests.sh la met a jour.
 ARG FFMPEG_VERSION=8.1
-RUN set -eux; \
-    asset="ffmpeg-n${FFMPEG_VERSION}-latest-linux64-gpl-${FFMPEG_VERSION}.tar.xz"; \
-    digest="$(curl -fsSL https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest \
-      | python3 -c "import json,sys; r=json.load(sys.stdin); print(next(a['digest'].split(':')[1] for a in r['assets'] if a['name']=='${asset}'))")"; \
-    test -n "${digest}"; \
-    curl -fsSL -o /tmp/ffmpeg.tar.xz \
-      "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/${asset}"; \
-    echo "${digest}  /tmp/ffmpeg.tar.xz" | sha256sum -c -; \
-    tar -xJf /tmp/ffmpeg.tar.xz -C /tmp; \
-    install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffmpeg /usr/local/bin/ffmpeg; \
-    install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffprobe /usr/local/bin/ffprobe; \
-    rm -rf /tmp/ffmpeg-n* /tmp/ffmpeg.tar.xz
+ARG FFMPEG_SHA256=21fba5e84bd4bbbeb522003dd8c4582aa09a237aabed75da39f173355f096508
+RUN curl -fsSL -o /tmp/ffmpeg.tar.xz \
+      "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n${FFMPEG_VERSION}-latest-linux64-gpl-${FFMPEG_VERSION}.tar.xz" \
+    && echo "${FFMPEG_SHA256}  /tmp/ffmpeg.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp \
+    && install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffmpeg /usr/local/bin/ffmpeg \
+    && install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffprobe /usr/local/bin/ffprobe \
+    && rm -rf /tmp/ffmpeg-n* /tmp/ffmpeg.tar.xz
 
 # pandoc 3.10, la version de l'amont : le paquet Debian est plus ancien et
 # produit un HTML different.
