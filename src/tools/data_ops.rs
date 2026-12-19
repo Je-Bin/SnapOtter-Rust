@@ -413,6 +413,7 @@ impl ToolHandler for Base64 {
                 "result": decoded,
             }))),
             Err(code) => Err(ToolError {
+                details: None,
                 kind: super::ToolErrorKind::InvalidInput,
                 message: if code == DECODED_DATA_NOT_TEXT {
                     "The Base64 input decodes to binary data, not UTF-8 text".to_string()

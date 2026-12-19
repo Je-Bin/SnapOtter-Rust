@@ -28,6 +28,8 @@ pub struct Config {
     pub default_username: String,
     pub default_password: Option<String>,
     pub skip_must_change_password: bool,
+    /// Nombre maximum de comptes ; 0 signifie aucune limite.
+    pub max_users: i64,
     pub session_duration_hours: i64,
     pub concurrent_jobs: usize,
     pub max_upload_size_mb: u64,
@@ -122,6 +124,7 @@ impl Config {
             default_username: env_string("DEFAULT_USERNAME", "admin"),
             default_password: env::var("DEFAULT_PASSWORD").ok().filter(|v| !v.is_empty()),
             skip_must_change_password: env_bool("SKIP_MUST_CHANGE_PASSWORD", false),
+            max_users: env_number("MAX_USERS", 0),
             session_duration_hours: env_number("SESSION_DURATION_HOURS", 24),
             concurrent_jobs: env_number("CONCURRENT_JOBS", 2).max(1),
             max_upload_size_mb: env_number("MAX_UPLOAD_SIZE_MB", 1024),

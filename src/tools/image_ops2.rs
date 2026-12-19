@@ -99,18 +99,23 @@ pub fn encode(img: &DynamicImage, format: ImageFormat, quality: Option<u8>) -> R
                 .encode_image(&img.to_rgb8())
                 .map_err(|e| ToolError::failed(format!("Cannot encode image: {e}")))?;
         }
-        ImageFormat::WebP => {
+        ImageFormat::WebP | ImageFormat::Avif => {
             // La crate image n'encode le WebP qu'en mode sans perte, ce qui
             // produit des fichiers bien plus gros que ceux de l'amont (qui
-            // utilise l'encodeur avec perte de sharp). On passe donc par
-            // ImageMagick, dont le resultat est comparable.
-            return Err(ToolError::unsupported("WebP encoding needs ImageMagick"));
-        }
-        ImageFormat::Avif => {
-            // La crate image n'encode pas en AVIF : ImageMagick s'en charge.
-            return Err(ToolError::unsupported(
-                "AVIF output needs ImageMagick",
-            ));
+            // utilise l'encodeur avec perte de sharp) ; elle n'encode pas
+            // l'AVIF du tout. ImageMagick s'en charge, avec un resultat
+            // visuellement equivalent.
+            let target = if format == ImageFormat::WebP { "webp" } else { "avif" };
+            let dir = std::env::temp_dir().join(format!("snapotter-magick-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).map_err(|e| ToolError::failed(e.to_string()))?;
+            let input_path = dir.join("in.png");
+            let mut png = Vec::new();
+            img.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+                .map_err(|e| ToolError::failed(format!("Cannot encode image: {e}")))?;
+            std::fs::write(&input_path, &png).map_err(|e| ToolError::failed(e.to_string()))?;
+            let data = convert_with_magick(&input_path, target, quality);
+            let _ = std::fs::remove_dir_all(&dir);
+            return data;
         }
         _ => {
             let mut cursor = cursor;
@@ -214,13 +219,15 @@ pub fn convert_with_magick(
         command.arg("convert");
     }
     command.arg(input);
-    command.arg(&out_path);
+    // Les options viennent avant le fichier de sortie : placees apres, ImageMagick
+    // les prend pour un second fichier a ecrire.
     if let Some(quality) = quality {
         if matches!(output_format, "jpg" | "jpeg" | "webp" | "avif") {
             command.arg("-quality");
             command.arg(quality.to_string());
         }
     }
+    command.arg(&out_path);
     let output = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -604,11 +611,11 @@ impl ToolHandler for SvgToRaster {
             command.arg(format!("x{height}"));
         }
         command.arg(&in_path);
-        command.arg(&out_path);
         if matches!(format, "jpg" | "webp" | "avif") {
             command.arg("-quality");
             command.arg(quality.to_string());
         }
+        command.arg(&out_path);
         let output = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -617,10 +624,9 @@ impl ToolHandler for SvgToRaster {
             .map_err(|e| ToolError::failed(format!("ImageMagick: {e}")))?;
         if !output.status.success() {
             let detail = String::from_utf8_lossy(&output.stderr);
-            return Err(ToolError::failed(format!(
-                "ImageMagick failed: {}",
-                detail.lines().last().unwrap_or("").trim()
-            )));
+            let cause = detail.lines().last().unwrap_or("").trim().to_string();
+            // L'amont repond 422 quand la conversion SVG echoue.
+            return Err(ToolError::unprocessable("SVG conversion failed", cause));
         }
         let data = std::fs::read(&out_path).map_err(|e| ToolError::failed(e.to_string()))?;
         file_output(&format!("{base}.{extension}"), content_type_for(format), data)

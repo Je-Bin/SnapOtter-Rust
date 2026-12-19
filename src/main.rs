@@ -15,6 +15,7 @@ mod permissions;
 mod settings_policy;
 mod storage;
 mod tools;
+mod users;
 mod util;
 
 use std::sync::Arc;
@@ -193,6 +194,14 @@ fn seed_defaults(db: &db::Db, cfg: &Config) {
          VALUES ('role-user', 'user', 'Utilisateur', ?1, 1, ?2, ?2)",
         rusqlite::params![
             serde_json::to_string(&permissions::permissions_for_role("user")).unwrap_or_default(),
+            util::now_iso()
+        ],
+    );
+    let _ = conn.execute(
+        "INSERT OR IGNORE INTO roles (id, name, description, permissions, is_builtin, created_at, updated_at)
+         VALUES ('role-editor', 'editor', 'Editeur', ?1, 1, ?2, ?2)",
+        rusqlite::params![
+            serde_json::to_string(&permissions::permissions_for_role("editor")).unwrap_or_default(),
             util::now_iso()
         ],
     );

@@ -84,6 +84,7 @@ fn input_error(code: &str, message: impl Into<String>) -> ToolError {
         message: message.into(),
         path: None,
         code: Some(code.to_string()),
+        details: None,
     }
 }
 

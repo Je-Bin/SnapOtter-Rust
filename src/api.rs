@@ -129,6 +129,18 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/auth/login"), post(login))
         .route(&format!("{base}/api/auth/logout"), post(logout))
         .route(&format!("{base}/api/auth/me"), get(me))
+        // Gestion des comptes.
+        .route(&format!("{base}/api/auth/users"), get(crate::users::list_users))
+        .route(&format!("{base}/api/auth/register"), post(crate::users::register))
+        .route(
+            &format!("{base}/api/auth/users/{{id}}"),
+            axum::routing::put(crate::users::update_user)
+                .delete(crate::users::delete_user),
+        )
+        .route(
+            &format!("{base}/api/auth/users/{{id}}/reset-password"),
+            post(crate::users::reset_password),
+        )
         .route(&format!("{base}/api/v1/tools"), get(tools_catalog))
         .route(&format!("{base}/api/v1/tools/files/base64"), post(json_base64))
         .route(&format!("{base}/api/v1/tools/files/convert-case"), post(json_convert_case))
@@ -556,6 +568,15 @@ async fn run_tool(
                 err.message,
             ),
             tools::ToolErrorKind::Failed => ApiError::internal(err.message),
+            tools::ToolErrorKind::Unprocessable => {
+                let mut error = ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "UNPROCESSABLE_ENTITY",
+                    err.message,
+                );
+                error.details = err.details;
+                error
+            }
         })?;
 
         // Certains outils (base64, convert-case) repondent par un JSON direct,
@@ -764,6 +785,15 @@ async fn run_json_tool(
             err.message,
         ),
         tools::ToolErrorKind::Failed => ApiError::internal(err.message),
+        tools::ToolErrorKind::Unprocessable => {
+            let mut error = ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNPROCESSABLE_ENTITY",
+                err.message,
+            );
+            error.details = err.details;
+            error
+        }
     })?;
     match outcome {
         tools::ToolOutcome::Json(value) => Ok((StatusCode::OK, Json(value)).into_response()),

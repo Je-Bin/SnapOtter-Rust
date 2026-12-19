@@ -244,6 +244,27 @@ def wait_for_job(base, status_url, token, timeout_s=180):
         time.sleep(1)
     return last
 
+def ensure_user(base, token, username, password, role="user"):
+    """Cree le compte de parite sur l'instance portee (idempotent)."""
+    body = json.dumps({"username": username, "password": password, "role": role}).encode()
+    request = urllib.request.Request(
+        base + "/api/auth/register",
+        data=body,
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as err:
+        try:
+            return err.code, json.loads(err.read())
+        except Exception:
+            return err.code, {}
+    except Exception as err:
+        return 0, {"_error": str(err)}
+
+
 def compare_json_tool(path, body, label):
     """Compare un outil dont le contrat est JSON (corps JSON, reponse JSON)."""
     results = {}
@@ -289,8 +310,10 @@ def compare_settings():
     (secret de cookies, identifiant) seulement presentes des deux cotes.
     """
     payloads = {}
+    # Les deux cotes sont lus avec le MEME role : le filtrage des reglages
+    # depend des permissions du lecteur.
     for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
-                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+                              ("rust", RUST, os.environ.get("SNAP_RUST_USER_TOKEN"))):
         request = urllib.request.Request(
             base + "/api/v1/settings",
             headers={"Authorization": "Bearer " + token},
@@ -497,6 +520,19 @@ def main():
     print("rust  : %s" % ("connecte" if rust_token else "ECHEC de connexion"))
     os.environ["SNAP_UPSTREAM_TOKEN"] = upstream_token or ""
     os.environ["SNAP_RUST_TOKEN"] = rust_token or ""
+
+    # Le port doit exposer les memes roles que l'amont : on y cree le meme
+    # compte de parite, puis on se connecte avec, pour comparer les reglages
+    # a role egal.
+    parity_user = os.environ.get("SNAP_UPSTREAM_USERNAME", "admin")
+    parity_password = os.environ.get("SNAP_UPSTREAM_PASSWORD", "")
+    status, payload = ensure_user(RUST, rust_token, parity_user, parity_password)
+    print("compte de parite (port) : %s"
+          % ("cree" if status == 201
+             else "deja present" if status == 409
+             else "ECHEC %s %s" % (status, json.dumps(payload, ensure_ascii=False)[:120])))
+    rust_user_token = login(RUST, parity_password, parity_user)
+    os.environ["SNAP_RUST_USER_TOKEN"] = rust_user_token or ""
 
     registry_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
                                  "src", "tools", "registry.json")

@@ -51,6 +51,18 @@ impl Storage {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    /// Supprime un fichier de la bibliotheque.
+    pub fn delete_library_file(&self, stored_name: Option<&str>) -> std::io::Result<()> {
+        let Some(name) = stored_name.filter(|name| !name.is_empty()) else {
+            return Ok(());
+        };
+        match std::fs::remove_file(self.path_of(name)) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
 }
 
 impl Storage {

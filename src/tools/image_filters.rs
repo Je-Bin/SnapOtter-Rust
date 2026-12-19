@@ -477,7 +477,8 @@ impl ToolHandler for OptimizeForWeb {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
-            result: json!({ "format": format }),
+            // L'amont ne renvoie pas le format dans la reponse.
+            result: Value::Null,
             extra_files: Vec::new(),
         }))
     }

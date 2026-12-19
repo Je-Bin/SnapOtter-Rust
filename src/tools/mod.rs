@@ -96,6 +96,8 @@ pub enum ToolErrorKind {
     Unsupported,
     /// Echec d'execution : reponse 500.
     Failed,
+    /// Entree correcte mais non convertible : reponse 422.
+    Unprocessable,
 }
 
 /// Erreur d'un outil.
@@ -109,6 +111,8 @@ pub struct ToolError {
     /// Code d'erreur applicatif (INVALID_SETTINGS, IMAGE_UNDECODABLE, ...),
     /// comme le porte `ToolInputError` en amont.
     pub code: Option<String>,
+    /// Cause technique de l'echec, rendue dans `details`.
+    pub details: Option<String>,
 }
 
 impl ToolError {
@@ -118,6 +122,7 @@ impl ToolError {
             message: message.into(),
             path: None,
             code: None,
+            details: None,
         }
     }
 
@@ -128,6 +133,7 @@ impl ToolError {
             message: message.into(),
             path: None,
             code: Some(code.to_string()),
+            details: None,
         }
     }
     /// Erreur portant sur un reglage : le message est adresse par son chemin,
@@ -138,6 +144,7 @@ impl ToolError {
             message: message.into(),
             path: Some(path.to_string()),
             code: None,
+            details: None,
         }
     }
     pub fn unsupported(message: impl Into<String>) -> Self {
@@ -146,6 +153,7 @@ impl ToolError {
             message: message.into(),
             path: None,
             code: None,
+            details: None,
         }
     }
     pub fn failed(message: impl Into<String>) -> Self {
@@ -154,6 +162,18 @@ impl ToolError {
             message: message.into(),
             path: None,
             code: None,
+            details: None,
+        }
+    }
+    /// Entree correcte mais non convertible : l'amont repond 422 avec la
+    /// cause technique dans `details`.
+    pub fn unprocessable(message: impl Into<String>, details: impl Into<String>) -> Self {
+        Self {
+            kind: ToolErrorKind::Unprocessable,
+            message: message.into(),
+            path: None,
+            code: None,
+            details: Some(details.into()),
         }
     }
 }
