@@ -218,7 +218,11 @@ fn points_from_csv(text: &str) -> Result<(Vec<Point>, usize), ToolError> {
         let value = match numeric_cell(cell) {
             Some(value) => value,
             None => {
-                skipped += 1;
+                // La premiere ligne sans nombre est un en-tete : elle ne
+                // compte pas comme une ligne illisible.
+                if index > 0 {
+                    skipped += 1;
+                }
                 continue;
             }
         };
@@ -562,6 +566,7 @@ impl ToolHandler for ChartMaker {
             .arg(&svg_path)
             .arg("-resize")
             .arg(format!("{width}x{height}"))
+            // Le PNG garde son canal alpha, comme la sortie de l amont.
             .arg(&out_path);
         let output = command
             .stdin(std::process::Stdio::null())

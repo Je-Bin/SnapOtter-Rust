@@ -182,6 +182,15 @@ convert-font (fontTools), barcode-read (ZXing C++), html-to-image
 
 Un outil dont une dependance native manque n est pas casse : il repond avec
 une erreur propre (comme le feature bundle de l amont).
+### La disposition de page retenue par l OCR
+
+L'amont ne se contente pas d'un mode de segmentation : il mesure les deux
+candidats (bloc uniforme, psm 6, et texte disperse, psm 11) sur la sortie
+TSV de Tesseract, puis ne retient le mode disperse que si son gain est
+net. Le score est la couverture de confiance des caracteres, ponderee par le
+logarithme du nombre de caracteres bien lus. Le port fait de meme : sans
+cela, une image reduite a deux caracteres est lue par un mode et par l
+autre, et le texte differe de celui de l amont.
 ### Les packs de fonctions IA (bundles)
 
 L'amont installe les modeles d'IA a part, par pack telechargeable. Sur

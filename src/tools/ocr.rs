@@ -67,17 +67,119 @@ fn detect_script(path: &Path) -> Option<&'static str> {
 /// de texte ; le mode « bloc uniforme » (psm 6) les lit, et le mode « texte
 /// dispersé » (psm 11) sert de repli.
 fn run_tesseract(path: &Path, language: Option<&str>) -> Result<String, ToolError> {
-    let mut text = tesseract_once(path, language, 6)?;
-    if text.trim().is_empty() {
-        if let Ok(second) = tesseract_once(path, language, 11) {
-            if !second.trim().is_empty() {
-                text = second;
+    // Les deux dispositions sont mesurees : le mode « texte dispersé »
+    // ne remplace le mode « bloc uniforme » que si son gain est net.
+    let block = tesseract_tsv(path, language, 6);
+    let sparse = tesseract_tsv(path, language, 11);
+    match (block, sparse) {
+        (Some(block), Some(sparse)) => {
+            if sparse.score >= block.score + 0.25 {
+                Ok(sparse.text)
+            } else {
+                Ok(block.text)
             }
         }
+        (Some(block), None) => Ok(block.text),
+        (None, Some(sparse)) => Ok(sparse.text),
+        (None, None) => tesseract_once(path, language, 6),
     }
-    Ok(text)
 }
 
+/// Une disposition de texte et son score.
+struct Layout {
+    text: String,
+    score: f64,
+}
+
+/// Le score d'une disposition, comme l'amont : la couverture de confiance
+/// des caracteres, ponderee par le logarithme du nombre de caracteres bien
+/// lus. Le mode « texte dispersé » (psm 11) ne remplace le mode « bloc
+/// uniforme » (psm 6) que si son gain est net.
+fn parse_tsv(tsv: &str) -> Option<Layout> {
+    let mut lines: Vec<(String, Vec<String>)> = Vec::new();
+    let mut words: Vec<(usize, f64)> = Vec::new();
+    for row in tsv.lines().skip(1) {
+        if row.is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = row.split('\t').collect();
+        if fields.len() < 12 || !matches!(fields[0], "1" | "2" | "3" | "4" | "5") {
+            continue;
+        }
+        if fields[0] != "5" {
+            continue;
+        }
+        let text = fields[11..].join("\t").trim().to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let confidence: f64 = fields[10].parse().ok()?;
+        if !(0.0..=100.0).contains(&confidence) {
+            return None;
+        }
+        let key = fields[1..5].join(":");
+        match lines.iter_mut().find(|(existing, _)| *existing == key) {
+            Some((_, words_line)) => words_line.push(text.clone()),
+            None => lines.push((key, vec![text.clone()])),
+        }
+        let characters = text.chars().filter(|c| !c.is_whitespace()).count();
+        words.push((characters, confidence / 100.0));
+    }
+    let text = lines
+        .iter()
+        .map(|(_, words_line)| words_line.join(" "))
+        .collect::<Vec<String>>()
+        .join("\n");
+    let character_count: usize = words.iter().map(|(count, _)| *count).sum();
+    if character_count == 0 {
+        return Some(Layout { text, score: 0.0 });
+    }
+    let coverage: f64 = words
+        .iter()
+        .map(|(count, confidence)| *count as f64 * confidence)
+        .sum::<f64>()
+        / character_count as f64;
+    let high_confidence: f64 = words
+        .iter()
+        .map(|(count, confidence)| {
+            *count as f64 * ((confidence - 0.3) / 0.7).clamp(0.0, 1.0)
+        })
+        .sum();
+    Some(Layout {
+        text,
+        score: coverage * (1.0 + high_confidence).ln(),
+    })
+}
+
+/// Une passe de Tesseract qui rend le TSV (mots, confiances).
+fn tesseract_tsv(
+    path: &Path,
+    language: Option<&str>,
+    psm: u32,
+) -> Option<Layout> {
+    let dir = std::env::temp_dir().join(format!("snapotter-ocr-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let output_base = dir.join("out");
+    let mut command = Command::new("tesseract");
+    command.arg(path).arg(&output_base);
+    if let Some(language) = language {
+        command.arg("-l").arg(language);
+    }
+    command.arg("--psm").arg(psm.to_string());
+    command.arg("tsv");
+    let output = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    let tsv = std::fs::read_to_string(dir.join("out.tsv")).ok()?;
+    let _ = std::fs::remove_dir_all(&dir);
+    if !output.status.success() {
+        return None;
+    }
+    parse_tsv(&tsv)
+}
 /// Une passe de Tesseract, dans un mode de segmentation donne.
 fn tesseract_once(
     path: &Path,

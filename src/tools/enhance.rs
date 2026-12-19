@@ -462,6 +462,15 @@ fn gradient(width: u32, height: u32, stops: &[(Rgba<u8>, f64)], angle: f64, radi
     canvas
 }
 
+/// Flou gaussien : trois passes de filtre box, comme le fait libvips.
+fn gauss_blur(image: &RgbaImage, sigma: f64) -> RgbaImage {
+    let radius = (sigma * 3.0).round().max(1.0) as u32;
+    let mut result = image.clone();
+    for _ in 0..3 {
+        result = box_blur(&result, radius);
+    }
+    result
+}
 /// Outil beautify : met en page une image (fond, marge, ombre, filigrane).
 pub struct Beautify;
 
@@ -644,23 +653,15 @@ impl ToolHandler for Beautify {
             ),
         };
 
-        // Ombre : la silhouette floutee, decalee sous l'image.
+        // Ombre : la silhouette est etendue, floutee, puis posee sous
+        // l image. La toile fait la taille de l image etendue plus deux
+        // fois la marge ; l image elle-meme est centree dessus.
         let spread = (shadow_blur * 2.0).ceil() as u32;
-        let mut canvas_width = picture.width() + 2 * padding + 2 * spread;
-        let mut canvas_height = picture.height() + 2 * padding + 2 * spread;
+        let mut canvas_width = picture.width() + 2 * spread + 2 * padding;
+        let mut canvas_height = picture.height() + 2 * spread + 2 * padding;
         let mut canvas = RgbaImage::new(canvas_width, canvas_height);
         if background_type != "transparent" {
-            let background = if background_type == "image" {
-                background
-            } else {
-                background
-            };
-            image::imageops::overlay(
-                &mut canvas,
-                &background,
-                (spread + padding) as i64,
-                (spread + padding) as i64,
-            );
+            image::imageops::overlay(&mut canvas, &background, 0, 0);
         }
         if shadow_opacity > 0.0 && shadow_blur > 0.0 {
             let mut silhouette = RgbaImage::from_pixel(
@@ -673,19 +674,27 @@ impl ToolHandler for Beautify {
                     silhouette.put_pixel(x, y, Rgba([0, 0, 0, 0]));
                 }
             }
-            let blurred = box_blur(&silhouette, (shadow_blur / 2.0).round().max(1.0) as u32);
+            // La silhouette est etendue avant d etre floutee : le flou
+            // deborde alors de chaque cote.
+            let mut extended = RgbaImage::from_pixel(
+                picture.width() + 2 * spread,
+                picture.height() + 2 * spread,
+                Rgba([0, 0, 0, 0]),
+            );
+            image::imageops::overlay(&mut extended, &silhouette, spread as i64, spread as i64);
+            let blurred = gauss_blur(&extended, shadow_blur.max(0.3));
             image::imageops::overlay(
                 &mut canvas,
                 &blurred,
-                (spread + padding) as i64 + shadow_offset_x,
-                (spread + padding) as i64 + shadow_offset_y as i64,
+                padding as i64 + shadow_offset_x,
+                padding as i64 + shadow_offset_y as i64,
             );
         }
         image::imageops::overlay(
             &mut canvas,
             &picture,
-            (spread + padding) as i64,
-            (spread + padding) as i64,
+            (padding + spread) as i64,
+            (padding + spread) as i64,
         );
 
         // Filigrane.
