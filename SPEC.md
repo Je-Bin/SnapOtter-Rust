@@ -432,13 +432,14 @@ atteignent le repli. La garde est donc appliquee au routeur final, apres
 le repli, et non aux seules routes d outils.
 
 **Les corps JSON sont lus comme l amont.** Le type de contenu decide :
-absent ou different de JSON, la reponse est 415 `Unsupported Media Type` ;
-un corps JSON vide donne 400 `Invalid settings` (le reglage manque) ; un
-corps JSON malforme donne 400 `Malformed JSON in request body`. Le port
-reproduit ces trois reponses sur les huit routes a corps JSON (les quatre
-outils a contrat JSON, la generation de QR et de codes-barres, la capture
-d'ecran, l'enregistrement d'un pipeline, le telechargement groupe, la
-suppression par lot et la recherche d'URL).
+absent ou inconnu, la reponse est 415 `Unsupported Media Type` ; `text/plain`
+donne 400 `Invalid settings` (le corps arrive comme une chaine) ; un corps
+JSON vide donne 400 `Invalid settings` (le reglage manque) ; un corps JSON
+malforme donne 400 `Malformed JSON in request body`. Le port reproduit ces
+reponses sur les huit routes a corps JSON (les quatre outils a contrat JSON,
+la generation de QR et de codes-barres, la capture d ecran,
+l enregistrement d un pipeline, le telechargement groupe, la suppression par
+lot et la recherche d URL).
 
 **Un pipeline enregistre est valide comme en amont.** Le nom est obligatoire
 (1 a 100 caracteres), la description est facultative (500 caracteres maximum),
@@ -506,7 +507,7 @@ d'images, qui change entre les versions de ffmpeg, pas la logique de l'outil.
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
 | Image Docker | 8,28 Go | **2,85 Go** |
-| Memoire au repos | 788–790 Mio | **25,8 Mio** |
+| Memoire au repos | 780–940 Mio | **16–63 Mio** |
 | Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 
