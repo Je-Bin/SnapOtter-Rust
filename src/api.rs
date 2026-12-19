@@ -500,6 +500,20 @@ async fn run_tool(
             "{base}/api/v1/download/{job_id}/{}",
             percent_encode(&output.filename)
         );
+        // Apercu : les PDF ne s'affichent pas dans un navigateur, l'amont
+        // rend la premiere page en PNG (preview.png dans le job).
+        let preview_url = if output.content_type == "application/pdf" {
+            let scratch = state.cfg.workspace_dir.join(format!("preview-{job_id}"));
+            match tools::preview::pdf_first_page_preview(&output.data, &scratch) {
+                Some(png) => {
+                    let _ = state.storage.write_job_output(&job_id, "preview.png", &png);
+                    Some(format!("{base}/api/v1/download/{job_id}/preview.png"))
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
         // Meme forme que l'amont : jobId, downloadUrl, originalSize, processedSize,
         // puis les champs optionnels (warnings) et le resultPayload de l'outil.
         let mut payload = json!({
@@ -508,6 +522,9 @@ async fn run_tool(
             "originalSize": original_size,
             "processedSize": output.data.len(),
         });
+        if let Some(preview_url) = preview_url {
+            payload["previewUrl"] = json!(preview_url);
+        }
         if let Some(extra) = output.result.as_object() {
             for (key, value) in extra {
                 payload[key] = value.clone();

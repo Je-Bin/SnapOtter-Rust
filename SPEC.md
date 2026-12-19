@@ -124,6 +124,29 @@ Trois familles d'implementation :
 3. **Sidecar IA** — les outils d'IA locale appellent le meme service Python
    que l'amont, via HTTP.
 
+
+### Outils PDF (qpdf)
+
+Nine outils PDF sont portes, avec les memes commandes qpdf que l'amont :
+`--empty --pages <fichiers> --` (fusion), `--pages . <plage> --` (extraction),
+`--rotate=+angle:plage` (rotation), `--linearize` (linearisation),
+`--job-json-file=` (chiffrement AES-256, les mots de passe ne passent jamais
+dans argv), `--password= --decrypt` (dechiffrement).
+
+Les codes de sortie qpdf sont traites comme en amont : 0 et 3 sont des
+succes, 2 est une erreur, dont les fautes d'entree sont reconnues sur la
+sortie d'erreur (plage hors bornes -> PAGE_OUT_OF_RANGE, plage malformee ->
+INVALID_PAGE_RANGE, mot de passe -> PDF_PASSWORD_PROTECTED).
+
+La specification de pages suit celle de l'amont : `N`, `N-M`, `rN` (compte a
+partir de la fin), `z` (derniere page), combinees par des virgules. Le
+controle de bornes est fait avant l'appel a qpdf, sinon une page hors
+document remonterait en erreur 500.
+
+Les PDF ne s'affichant pas dans un navigateur, la reponse porte un
+`previewUrl` : la premiere page rendue en PNG par Ghostscript (png16m, 96
+points par pouce), comme en amont.
+
 ### Ecarts connus (mesures par le harnais)
 
 | Cas | Amont | Rust | Ecart pixel |

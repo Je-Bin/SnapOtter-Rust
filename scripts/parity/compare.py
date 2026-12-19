@@ -167,6 +167,33 @@ def pixel_difference(a, b):
     return {"dimensions": True, "ecart_moyen": round(total / count, 3), "ecart_max": worst}
 
 
+def pdf_encrypted(blob):
+    """Un PDF chiffre contient /Encrypt dans son trailer."""
+    return b"/Encrypt" in blob
+
+
+def pdf_pages(blob):
+    """Nombre de pages d'un PDF, via qpdf (structure comparee, pas les octets)."""
+    if not blob.startswith(b"%PDF"):
+        return None
+    import subprocess
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
+        handle.write(blob)
+        path = handle.name
+    try:
+        result = subprocess.run(["qpdf", "--show-npages", path],
+                                capture_output=True, timeout=30)
+        return result.stdout.decode().strip() or None
+    except Exception:
+        return None
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def compare_tool(section, tool, settings, sample, label):
     """Compare un outil multipart. `sample` est un echantillon ou une liste."""
     samples = sample if isinstance(sample, list) else [sample]
@@ -197,9 +224,24 @@ def compare_tool(section, tool, settings, sample, label):
     amont_png = decode_png(blobs["amont"]) if blobs.get("amont") else None
     rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
     ecart = pixel_difference(amont_png, rust_png)
-    if amont_png is None and rust_png is None and blobs.get("amont") is not None:
-        # Fichier texte : comparaison octet pour octet. Les binaires (JPEG,
-        # PDF) ne sont pas comparables octet pour octet : on note la taille.
+    if amont_png is None and rust_png is None and blobs.get("amont") is not None \
+            and blobs["amont"].startswith(b"%PDF"):
+        # PDF : on compare la structure (nombre de pages), pas les octets.
+        amont_pages = pdf_pages(blobs["amont"])
+        rust_pages = pdf_pages(blobs.get("rust") or b"")
+        if amont_pages is None or rust_pages is None:
+            # PDF chiffre : qpdf ne lit pas les pages sans mot de passe ; on
+            # compare l'etat de chiffrement.
+            amont_chiffre = pdf_encrypted(blobs["amont"])
+            rust_chiffre = pdf_encrypted(blobs.get("rust") or b"")
+            ecart = {"chiffre_amont": amont_chiffre, "chiffre_rust": rust_chiffre,
+                     "fichier_identique": amont_chiffre == rust_chiffre}
+        else:
+            ecart = {"pdf_pages_amont": amont_pages, "pdf_pages_rust": rust_pages,
+                     "fichier_identique": amont_pages == rust_pages}
+    elif amont_png is None and rust_png is None and blobs.get("amont") is not None:
+        # Fichier texte : comparaison octet pour octet. Les binaires (JPEG)
+        # ne sont pas comparables octet pour octet : on note la taille.
         amont_text = None
         try:
             amont_text = blobs["amont"].decode("utf-8")
@@ -324,6 +366,27 @@ def main():
     csv2 = {"name": "personnes2.csv", "data": b"nom,age,ville,note\nDan,50,Nyon,7\n",
             "type": "text/csv"}
     compare_tool("files", "merge-csvs", {}, [csv_sample, csv2], "files/merge-csvs")
+
+    # Outils PDF (qpdf).
+    pdf_path = os.environ.get("SNAP_SAMPLE_PDF", "/tmp/snaptest/document.pdf")
+    pdf2_path = os.environ.get("SNAP_SAMPLE_PDF2", "/tmp/snaptest/document2.pdf")
+    pdf_sample = {"name": "document.pdf", "data": open(pdf_path, "rb").read(),
+                  "type": "application/pdf"}
+    pdf2_sample = {"name": "document2.pdf", "data": open(pdf2_path, "rb").read(),
+                   "type": "application/pdf"}
+    compare_tool("pdf", "merge-pdf", {}, [pdf_sample, pdf2_sample], "pdf/merge-pdf")
+    compare_tool("pdf", "split-pdf", {"range": "1-3"}, pdf_sample, "pdf/split-pdf plage")
+    compare_tool("pdf", "split-pdf", {"mode": "every", "everyN": 2}, pdf_sample,
+                 "pdf/split-pdf tous les 2")
+    compare_tool("pdf", "rotate-pdf", {"angle": 90}, pdf_sample, "pdf/rotate-pdf 90")
+    compare_tool("pdf", "extract-pages", {"range": "2-4"}, pdf_sample, "pdf/extract-pages")
+    compare_tool("pdf", "remove-pages", {"pages": "2"}, pdf_sample, "pdf/remove-pages")
+    compare_tool("pdf", "linearize-pdf", {}, pdf_sample, "pdf/linearize-pdf")
+    compare_tool("pdf", "repair-pdf", {}, pdf_sample, "pdf/repair-pdf")
+    compare_tool("pdf", "protect-pdf", {"userPassword": "secret123"}, pdf_sample,
+                 "pdf/protect-pdf")
+    compare_tool("pdf", "extract-pages", {"range": "99-100"}, pdf_sample,
+                 "pdf/extract-pages hors bornes")
     return 0
 
 

@@ -17,11 +17,11 @@ un binaire Rust : SQLite, file de jobs in-process, memes binaires systeme.
 | 2 — Moteur d'outils | Cadre d'execution, validation des reglages, format de sortie, progression, file de jobs | **livre** |
 | 3 — Outils image | resize, convert, crop, rotate (angles, miroirs), grayscale, compress + DSL de validation zod-compatible | **en cours** (5/303) |
 | 4 — Outils data / fichiers | base64, convert-case, csv-json, yaml-json, merge-csvs | **livre** (5/303) |
-| 5 — Outils PDF / video / audio | qpdf, ffmpeg, ImageMagick, tesseract | a faire |
+| 5 — Outils PDF | merge-pdf, split-pdf, rotate-pdf, extract-pages, remove-pages, protect-pdf, unlock-pdf, repair-pdf, linearize-pdf (qpdf) + apercu Ghostscript | **livre** (9/303) |
 | 5 — Outils documents / archives / donnees | LibreOffice, pandoc, zip | a faire |
 | 6 — Surface applicative | fichiers, batch, pipelines, partages, planning, admin, MCP, i18n | a faire |
 | 7 — Front | service du build amont (piste A) ou reecriture Rust (piste B) | **cadrage a trancher** |
-| 8 — Verification | harnais de parite, mesures RAM, publication GitHub | a faire |
+| 8 — Surface applicative | fichiers, batch, pipelines, partages, planning, admin, MCP, i18n | a faire |
 
 ## Demarrage
 

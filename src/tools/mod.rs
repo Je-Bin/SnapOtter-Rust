@@ -9,6 +9,8 @@
 pub mod csv_ops;
 pub mod data_ops;
 pub mod image_family;
+pub mod pdf_ops;
+pub mod preview;
 pub mod image_ops;
 pub mod registry;
 pub mod schema;
@@ -183,6 +185,15 @@ pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "csv-json" => Some(Arc::new(csv_ops::CsvJson)),
         "merge-csvs" => Some(Arc::new(csv_ops::MergeCsvs)),
         "yaml-json" => Some(Arc::new(csv_ops::YamlJson)),
+        "merge-pdf" => Some(Arc::new(pdf_ops::MergePdf)),
+        "split-pdf" => Some(Arc::new(pdf_ops::SplitPdf)),
+        "rotate-pdf" => Some(Arc::new(pdf_ops::RotatePdf)),
+        "extract-pages" => Some(Arc::new(pdf_ops::ExtractPages)),
+        "remove-pages" => Some(Arc::new(pdf_ops::RemovePages)),
+        "protect-pdf" => Some(Arc::new(pdf_ops::ProtectPdf)),
+        "unlock-pdf" => Some(Arc::new(pdf_ops::UnlockPdf)),
+        "repair-pdf" => Some(Arc::new(pdf_ops::RepairPdf)),
+        "linearize-pdf" => Some(Arc::new(pdf_ops::LinearizePdf)),
         _ => None,
     }
 }
