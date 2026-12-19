@@ -297,7 +297,7 @@ sous-titres.
 
 Sur l'instance en service, **aucun** pack IA n'est installe : le niveau
 rapide de l'OCR fonctionne malgre tout, car il s'appuie sur Tesseract, present
-dans l'image. Les dix-huit outils qui exigent un pack repondent donc 501, et
+dans l'image. Les dix-sept outils qui exigent un pack repondent donc 501, et
 la fiche des packs (`GET /api/v1/features`) les annonce tous comme non
 installes. Le port reproduit cet etat.
 
@@ -423,7 +423,7 @@ memes routes, avec les memes codes et les memes formes.
 Les packs IA ne sont pas installables (pas de reseau dans l image) : les
 routes d installation renvoient 501 et les outils qui exigent un pack
 repondent 501 FEATURE_NOT_INSTALLED, comme l amont sans pack installe.
-### Deux details de contrat
+### Details de contrat
 
 **La garde des packs IA couvre le repli statique.** Un outil qui exige un
 pack absent doit repondre 501 FEATURE_NOT_INSTALLED meme sur ses routes
@@ -431,13 +431,24 @@ annexes (`passport-photo/analyze`, `remove-background/effects`), qui
 atteignent le repli. La garde est donc appliquee au routeur final, apres
 le repli, et non aux seules routes d outils.
 
+**L ordre de traitement est celui de l amont.** Une requete POST est
+traitee dans cet ordre : authentification (401 `Authentication required`),
+resolution de la route d outil (404 `Not found` pour un outil ou une
+section inconnus), type de contenu inconnu (415 `Unsupported Media
+Type`), pack de fonctions absent (501 `FEATURE_NOT_INSTALLED`), enfin
+lecture du corps. Une requete non authentifiee sur une route d outil repond
+401, meme pour un outil qui n existe pas : l amont n annonce l existence
+d aucune route avant l authentification.
+
 **Les routes multipart refusent les corps qui ne le sont pas.** Sur une route
-d outil, une requete dont le type de contenu est absent donne 415
-`Unsupported Media Type` quand elle porte un corps, et 400 `Failed to parse
-multipart request` quand elle est vide ; un type connu mais different de
-multipart donne 400 `Failed to parse multipart request`. C est le
-comportement mesure de l amont, reproduit par une couche intermediate, qui
-s applique avant l extraction du multipart.
+d outil, un type de contenu inconnu donne 415 `Unsupported Media Type`, avec
+un `details` identique au message ; un type connu mais different de
+multipart donne 400 `Failed to parse multipart request` (`details` : `the
+request is not multipart`). Les routes d envoi de l application (`upload`,
+`preview`, `files/upload`, `files/save-result`) repondent 406 `the request
+is not multipart` dans le meme cas ; les routes de pipeline repondent 400
+comme les routes d outils. Un corps multipart sur une route d outil dont le
+pack IA manque repond 501, le pack etant verifie avant la lecture.
 **Les corps JSON sont lus comme l amont.** Le type de contenu decide :
 absent ou inconnu, la reponse est 415 `Unsupported Media Type` ; `text/plain`
 donne 400 `Invalid settings` (le corps arrive comme une chaine) ; un corps
@@ -487,6 +498,11 @@ la rotation et le flou.
    est envoyee a l'amont et au port Rust ; on compare le code HTTP, les cles
    de la reponse et le fichier produit (dimensions, format, difference
    pixel moyenne).
+3. **Contrat du pretraitement** : 41 requetes jouees sur les deux instances
+   (scripts/parity/contract_matrix.py) verifient l'ordre de traitement —
+   authentification, resolution de l'outil, type de contenu, pack de
+   fonctions, lecture du corps — ainsi que le statut, le message et le
+   champ details de chaque reponse.
 3. **Parite du schema** : les tables et colonnes du port Rust correspondent
    au schema de production.
 4. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.

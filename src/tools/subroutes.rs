@@ -83,7 +83,7 @@ pub async fn gif_tools_info(
         return Err(ApiError::forbidden("Missing permission: tools:use"));
     }
     let parts = read_parts(&mut multipart).await?;
-    let file = first_file(&parts).ok_or_else(|| ApiError::bad_request("No image file provided"))?;
+    let file = first_file(&parts).ok_or_else(|| ApiError::bad_request("No file provided"))?;
     let decoder = image::codecs::gif::GifDecoder::new(Cursor::new(file.data.clone()))
         .map_err(|_| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "UNPROCESSABLE_ENTITY", "Could not read image metadata"))?;
     let mut width = 0u32;
@@ -339,7 +339,7 @@ pub async fn optimize_for_web_preview(
         return Err(ApiError::forbidden("Missing permission: tools:use"));
     }
     let parts = read_parts(&mut multipart).await?;
-    let file = first_file(&parts).ok_or_else(|| ApiError::bad_request("No file provided"))?;
+    let file = first_file(&parts).ok_or_else(|| ApiError::bad_request("No image file provided"))?;
     let settings = settings_of(&parts);
     let handler = tools::handler("optimize-for-web")
         .ok_or_else(|| ApiError::not_found("Unknown tool: optimize-for-web"))?;
@@ -401,7 +401,7 @@ pub async fn svg_to_raster_batch(
         .filter(|part| !part.filename.is_empty())
         .collect();
     if files.is_empty() {
-        return Err(ApiError::bad_request("No file provided"));
+        return Err(ApiError::bad_request("No SVG files provided"));
     }
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default()
@@ -481,7 +481,7 @@ pub async fn tool_batch(
         .filter(|part| !part.filename.is_empty())
         .collect();
     if files.is_empty() {
-        return Err(ApiError::bad_request("No file provided"));
+        return Err(ApiError::bad_request("No files provided"));
     }
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default()

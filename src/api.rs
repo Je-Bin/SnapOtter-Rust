@@ -84,6 +84,28 @@ impl ApiError {
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", message)
     }
+    /// Type de contenu refuse : l'amont joint un details identique au
+    /// message.
+    pub fn unsupported_media_type() -> Self {
+        let mut error = Self::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "Unsupported Media Type",
+        );
+        error.details = Some("Unsupported Media Type".to_string());
+        error
+    }
+    /// Envoi qui n'est pas multipart sur une route d'envoi de l'amont :
+    /// ces routes repondent 406, message et detail identiques.
+    pub fn not_multipart() -> Self {
+        let mut error = Self::new(
+            StatusCode::NOT_ACCEPTABLE,
+            "BAD_REQUEST",
+            "the request is not multipart",
+        );
+        error.details = Some("the request is not multipart".to_string());
+        error
+    }
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "BAD_REQUEST", message)
     }
@@ -184,33 +206,145 @@ pub(crate) fn parse_json_body(
     }
     serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Malformed JSON in request body"))
 }
-/// Les routes qui recoivent un envoi multipart.
-fn is_multipart_route(path: &str) -> bool {
-    // Parmi les outils, trois routes recoivent un corps JSON.
-    const JSON_TOOLS: [&str; 7] = [
-        "qr-generate",
-        "barcode-generate",
-        "html-to-image",
-        "base64",
-        "convert-case",
-        "aspect-ratio-calculator",
-        "proportion-calculator",
-    ];
+/// Les outils qui recoivent un corps JSON plutot qu'un envoi multipart.
+const JSON_TOOLS: [&str; 7] = [
+    "qr-generate",
+    "barcode-generate",
+    "html-to-image",
+    "base64",
+    "convert-case",
+    "aspect-ratio-calculator",
+    "proportion-calculator",
+];
+
+/// Sous-routes d'outils declarees dans le routeur : l'amont les traite
+/// comme des routes multipart.
+const TOOL_SUBROUTES: [&str; 7] = [
+    "/api/v1/tools/image/gif-tools/info",
+    "/api/v1/tools/image/edit-metadata/inspect",
+    "/api/v1/tools/image/strip-metadata/inspect",
+    "/api/v1/tools/image/image-enhancement/analyze",
+    "/api/v1/tools/pdf/pdf-to-image/info",
+    "/api/v1/tools/pdf/pdf-to-image/preview",
+    "/api/v1/tools/image/optimize-for-web/preview",
+];
+
+/// Routes d'envoi de l'application : l'amont repond 406 quand le corps
+/// n'est pas un envoi multipart.
+const MULTIPART_APP_ROUTES: [&str; 4] = [
+    "/api/v1/upload",
+    "/api/v1/preview",
+    "/api/v1/files/upload",
+    "/api/v1/files/save-result",
+];
+
+/// Routes de pipeline : l'amont repond 400 quand le corps n'est pas un
+/// envoi multipart.
+const MULTIPART_PIPELINE_ROUTES: [&str; 2] = [
+    "/api/v1/pipeline/execute",
+    "/api/v1/pipeline/batch",
+];
+
+/// La nature de la route demandee, pour la garde de requete.
+enum RequestKind {
+    /// Route d'outil : la section et l'outil doivent exister.
+    Tool {
+        section: String,
+        tool_id: String,
+        /// L'outil recoit un corps JSON, pas un envoi multipart.
+        json: bool,
+    },
+    /// Route d'envoi : 406 sur un corps qui n'est pas multipart.
+    MultipartApp,
+    /// Route multipart de pipeline ou sous-route d'outil : 400 sur un corps
+    /// qui n'est pas multipart.
+    MultipartPipeline,
+    /// Route sans garde particuliere.
+    Other,
+}
+
+impl RequestKind {
+    /// La route attend-elle un envoi multipart ?
+    fn expects_multipart(&self) -> bool {
+        match self {
+            RequestKind::Tool { json, .. } => !json,
+            RequestKind::MultipartApp | RequestKind::MultipartPipeline => true,
+            RequestKind::Other => false,
+        }
+    }
+}
+
+/// Analyse le chemin d'une requete comme le fait l'amont : la route d'outil
+/// est /api/v1/tools/<section>/<outil> (et /lot), les sous-routes d'outils
+/// sont declarees explicitement.
+fn request_kind(path: &str) -> RequestKind {
     if let Some(rest) = path.strip_prefix("/api/v1/tools/") {
         let segments: Vec<&str> = rest.split('/').filter(|part| !part.is_empty()).collect();
-        if segments.len() >= 2 && JSON_TOOLS.contains(&segments[1]) {
-            return false;
+        if segments.len() == 2 {
+            return RequestKind::Tool {
+                section: segments[0].to_string(),
+                tool_id: segments[1].to_string(),
+                json: JSON_TOOLS.contains(&segments[1]),
+            };
         }
-        return true;
+        if segments.len() == 3 && segments[2] == "batch" {
+            return RequestKind::Tool {
+                section: segments[0].to_string(),
+                tool_id: segments[1].to_string(),
+                json: false,
+            };
+        }
+        if TOOL_SUBROUTES.contains(&path) {
+            return RequestKind::MultipartPipeline;
+        }
+        return RequestKind::Other;
     }
-    matches!(
-        path,
-        "/api/v1/pipeline/execute"
-            | "/api/v1/pipeline/batch"
-            | "/api/v1/files/upload"
-            | "/api/v1/files/save-result"
-            | "/api/v1/preview"
-    )
+    if MULTIPART_APP_ROUTES.contains(&path) {
+        return RequestKind::MultipartApp;
+    }
+    if MULTIPART_PIPELINE_ROUTES.contains(&path) {
+        return RequestKind::MultipartPipeline;
+    }
+    RequestKind::Other
+}
+
+/// Un type de contenu inconnu est refuse avant meme la resolution de
+/// l'outil : l'amont repond 415.
+fn unsupported_type_guard(request: &Request, kind: &RequestKind) -> Option<Response> {
+    if !kind.expects_multipart() {
+        return None;
+    }
+    let content_type = content_type_of(request.headers()).unwrap_or_default();
+    let known = content_type.is_empty()
+        || content_type.starts_with("application/json")
+        || content_type.contains("+json")
+        || content_type.starts_with("text/plain")
+        || content_type.starts_with("multipart/form-data");
+    if known {
+        return None;
+    }
+    Some(ApiError::unsupported_media_type().into_response())
+}
+
+/// Un corps qui n'est pas un envoi multipart est refuse : 406 sur les
+/// routes d'envoi de l'amont, 400 sur les routes d'outils et de pipeline.
+fn multipart_rejection(request: &Request, kind: &RequestKind) -> Option<Response> {
+    if !kind.expects_multipart() {
+        return None;
+    }
+    let content_type = content_type_of(request.headers()).unwrap_or_default();
+    if content_type.starts_with("multipart/form-data") {
+        return None;
+    }
+    let error = match kind {
+        RequestKind::MultipartApp => ApiError::not_multipart(),
+        _ => {
+            let mut error = ApiError::bad_request("Failed to parse multipart request");
+            error.details = Some("the request is not multipart".to_string());
+            error
+        }
+    };
+    Some(error.into_response())
 }
 
 /// Le type de contenu d une requete, quand il est present.
@@ -227,36 +361,52 @@ async fn feature_gate(
     request: Request,
     next: Next,
 ) -> Response {
-    if let Some(tool_id) = tool_id_of(request.uri().path()) {
-        if let Some(bundle) = feature_status::bundle_for_tool(&tool_id) {
-            if !feature_status::bundle_is_installed(bundle.id) {
-                return feature_status::not_installed_error(bundle).into_response();
+    let path = request.uri().path();
+    let is_post = request.method() == axum::http::Method::POST;
+    let kind = if is_post {
+        request_kind(path)
+    } else {
+        RequestKind::Other
+    };
+    // L amont authenticate d'abord : une requete sans jeton rend 401, meme
+    // sur une route d outil qui n existe pas.
+    if is_post && !matches!(kind, RequestKind::Other) {
+        if let Err(error) = require_user(&state, request.headers()) {
+            return error.into_response();
+        }
+    }
+    // Une route d outil doit exister : l amont repond 404 pour un outil ou
+    // une section inconnus, quel que soit le type de contenu.
+    if let RequestKind::Tool {
+        section, tool_id, ..
+    } = &kind
+    {
+        if state
+            .registry
+            .tool_in_section(section.as_str(), tool_id.as_str())
+            .is_none()
+        {
+            return ApiError::not_found("Not found").into_response();
+        }
+    }
+    // Un type de contenu inconnu est refuse avant la resolution du pack.
+    if let Some(response) = unsupported_type_guard(&request, &kind) {
+        return response;
+    }
+    // Un outil dont le pack de fonctions n est pas installe est refuse
+    // avant la lecture du corps : c est la reponse 501 de l amont.
+    if is_post {
+        if let Some(tool_id) = tool_id_of(path) {
+            if let Some(bundle) = feature_status::bundle_for_tool(&tool_id) {
+                if !feature_status::bundle_is_installed(bundle.id) {
+                    return feature_status::not_installed_error(bundle).into_response();
+                }
             }
         }
     }
-    let path = request.uri().path();
-    if request.method() == axum::http::Method::POST && is_multipart_route(path) {
-        // L amont ne reconnait que JSON et text/plain. Sur une route
-        // multipart, un type inconnu est refuse (415) ; un type connu mais
-        // non multipart laisse l analyse du corps echouer (400).
-        let content_type = content_type_of(request.headers()).unwrap_or_default();
-        if !content_type.starts_with("multipart/form-data") {
-            let known = content_type.is_empty()
-                || content_type.starts_with("application/json")
-                || content_type.contains("+json")
-                || content_type.starts_with("text/plain");
-            if !known {
-                return ApiError::new(
-                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                    "UNSUPPORTED_MEDIA_TYPE",
-                    "Unsupported Media Type",
-                )
-                .into_response();
-            }
-            let mut error = ApiError::bad_request("Failed to parse multipart request");
-            error.details = Some("the request is not multipart".to_string());
-            return error.into_response();
-        }
+    // Un corps qui n est pas un envoi multipart est refuse.
+    if let Some(response) = multipart_rejection(&request, &kind) {
+        return response;
     }
     let response = next.run(request).await;
     // L amont repond 404 quand la methode ne convient pas ; axum repond 405.
@@ -727,7 +877,7 @@ async fn run_tool(
         .registry
         .tool_in_section(&section, &tool_id)
         .cloned()
-        .ok_or_else(|| ApiError::not_found(format!("Unknown tool: {tool_id}")))?;
+        .ok_or_else(|| ApiError::not_found("Not found"))?;
     if !permissions::role_has(&user.role, "tools:use") {
         return Err(ApiError::forbidden("Missing permission: tools:use"));
     }
