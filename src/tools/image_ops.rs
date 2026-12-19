@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::{ToolOutcome, 
     bool_setting, enum_setting, number_setting, string_setting, ToolContext, ToolError,
-    ToolHandler, ToolInput, ToolOutput, ToolResult,
+    ToolHandler, ToolOutput, ToolResult,
 };
 
 /// Largeur ou hauteur maximale en pixels.
@@ -294,7 +294,8 @@ pub fn replace_extension(filename: &str, extension: &str) -> String {
 /// Redimensionne par libvips, comme le fait l'amont. Rend None quand le
 /// binaire vips est absent (poste de developpement hors image).
 fn vips_fit(
-    input: &ToolInput,
+    bytes: &[u8],
+    extension: &str,
     target: Target,
     fit: &str,
     alpha: bool,
@@ -309,13 +310,8 @@ fn vips_fit(
         "outside" => super::vips::Fit::Outside,
         _ => super::vips::Fit::Contain,
     };
-    let extension = input
-        .filename
-        .rsplit_once('.')
-        .map(|(_, ext)| ext)
-        .unwrap_or("png");
     let png = super::vips::resize_fit(
-        &input.data,
+        bytes,
         extension,
         Some(target.width),
         Some(target.height),
@@ -393,7 +389,40 @@ impl ToolHandler for Resize {
                 | ImageFormat::Tiff
                 | ImageFormat::Gif
         );
-        let output = match vips_fit(&input, target, &fit, alpha) {
+        // L amont garde les frames d une animation : le redimensionnement
+        // est applique a chacune, et l animation est reecrite.
+        if let Some(animation) = super::animated::read_gif(&input.data) {
+            let mut frames = Vec::with_capacity(animation.frames.len());
+            for (delay, frame) in &animation.frames {
+                let mut png = Vec::new();
+                frame
+                    .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+                    .map_err(|e| ToolError::failed(e.to_string()))?;
+                let resized = vips_fit(&png, "png", target, &fit, alpha)
+                    .unwrap_or_else(|| apply_fit(frame, target, &fit, background));
+                frames.push((*delay, resized));
+            }
+            (ctx.report)(80, Some("encodage"));
+            let data = super::animated::write_gif(&super::animated::Animation {
+                frames,
+                repeat: animation.repeat,
+            })?;
+            return Ok(ToolOutcome::File(ToolOutput {
+                filename: replace_extension(&input.filename, "gif"),
+                content_type: "image/gif".to_string(),
+                data,
+                warnings: Vec::new(),
+                extra_files: Vec::new(),
+                result: serde_json::json!({}),
+            }));
+        }
+
+        let extension = input
+            .filename
+            .rsplit_once('.')
+            .map(|(_, ext)| ext)
+            .unwrap_or("png");
+        let output = match vips_fit(&input.data, extension, target, &fit, alpha) {
             Some(rendered) => rendered,
             None => apply_fit(&img, target, &fit, background),
         };

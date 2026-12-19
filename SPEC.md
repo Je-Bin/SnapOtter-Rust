@@ -151,8 +151,9 @@ points par pouce), comme en amont.
 
 Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
 entre l instance en service et le port : **les 208 sont identiques**, fichier
-produit compris (les pixels sont compares sur le PNG decode). Aucun cas ne
-diverge sur le contrat HTTP.
+produit compris : les sorties PNG sont comparees pixel par pixel, les
+sorties JPEG, video et PDF par leur structure. Aucun cas ne diverge sur
+le contrat HTTP.
 
 | Cas | Amont | Rust | Ecart |
 |---|---|---|---|
@@ -169,6 +170,19 @@ diverge sur le contrat HTTP.
 | meme-generator | contours SVG | ImageMagick | **identique** : meme mise en page, meme rendu des lettres |
 | qr-generate | npm qrcode | encodeur Rust (meme algorithme) | **identique** : meme decoupage en segments, meme version, meme masque, meme agrandissement au plus proche voisin ; les pixels sont les memes |
 
+### Les animations sont conservees
+
+L amont ouvre les GIF en mode `animated` : `resize` est page-aware (chaque frame est
+redimensionnee) et `rotate` traite l animation image par image. Une animation traitee
+reste donc une animation, avec ses delais et son nombre de repetitions.
+
+Le port fait de meme : le module `src/tools/animated.rs` lit les frames du GIF (delais
+et nombre de repetitions compris), applique l operation a chacune, puis reecrit
+l animation. Les encodeurs different (sharp contre la crate `gif`), donc les octets
+produits aussi : le harnais compare la structure, pas les octets.
+
+Limite connue : les WebP et PNG animes sont reduits a leur premiere image, la
+crate `image` ne sachant pas les decoder page par page.
 ### Les operations d image passent par libvips, comme sharp
 
 Sharp est une enveloppe de libvips : l amont rend ses images avec la

@@ -228,6 +228,50 @@ fn rotate_arbitrary(img: &DynamicImage, degrees: f64, background: [u8; 4]) -> Dy
     DynamicImage::ImageRgba8(target)
 }
 
+/// Applique la rotation et les miroirs a une image.
+///
+/// L'amont tourne par sharp (libvips) : on passe par le meme moteur, pour
+/// un rendu identique. Les angles multiples de 90 sont un simple
+/// permutation de pixels, comme chez sharp.
+fn turn(
+    image: &DynamicImage,
+    bytes: &[u8],
+    extension: &str,
+    normalized: f64,
+    horizontal: bool,
+    vertical: bool,
+) -> DynamicImage {
+    let mut output = image.clone();
+    if normalized != 0.0 {
+        if normalized % 90.0 == 0.0 {
+            output = match normalized as u32 {
+                90 => output.rotate90(),
+                180 => output.rotate180(),
+                270 => output.rotate270(),
+                _ => output,
+            };
+        } else {
+            let rotated = super::vips::rotate(bytes, extension, normalized)
+                .ok()
+                .and_then(|png| decode(&png).ok());
+            match rotated {
+                Some(turned) => output = turned,
+                None => {
+                    let background = [0, 0, 0, 255];
+                    output = rotate_arbitrary(&output, normalized, background);
+                }
+            }
+        }
+    }
+    if horizontal {
+        output = output.fliph();
+    }
+    if vertical {
+        output = output.flipv();
+    }
+    output
+}
+
 /// Outil rotate : rotation et miroir.
 pub struct Rotate;
 
@@ -267,43 +311,41 @@ impl ToolHandler for Rotate {
             ImageFormat::Png | ImageFormat::WebP | ImageFormat::Tiff
         );
 
-        let mut output = img;
         let normalized = ((angle % 360.0) + 360.0) % 360.0;
-        if normalized != 0.0 {
-            if normalized % 90.0 == 0.0 {
-                output = match normalized as u32 {
-                    90 => output.rotate90(),
-                    180 => output.rotate180(),
-                    270 => output.rotate270(),
-                    _ => output,
-                };
-            } else {
-                let _ = alpha_format;
-                // L'amont tourne par sharp (libvips) : on passe par le meme
-                // moteur, pour un rendu identique.
-                let extension = input
-                    .filename
-                    .rsplit_once('.')
-                    .map(|(_, ext)| ext)
-                    .unwrap_or("png");
-                let rotated = super::vips::rotate(&input.data, extension, normalized)
-                    .ok()
-                    .and_then(|png| decode(&png).ok());
-                match rotated {
-                    Some(image) => output = image,
-                    None => {
-                        let background = [0, 0, 0, 255];
-                        output = rotate_arbitrary(&output, normalized, background);
-                    }
-                }
+        let extension = input
+            .filename
+            .rsplit_once('.')
+            .map(|(_, ext)| ext)
+            .unwrap_or("png");
+
+        // L'amont traite les animations image par image : l'animation est
+        // conservee.
+        if let Some(animation) = super::animated::read_gif(&input.data) {
+            let mut frames = Vec::with_capacity(animation.frames.len());
+            for (delay, frame) in &animation.frames {
+                let mut png = Vec::new();
+                frame
+                    .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+                    .map_err(|e| ToolError::failed(e.to_string()))?;
+                let turned = turn(frame, &png, "png", normalized, horizontal, vertical);
+                frames.push((*delay, turned));
             }
+            let data = super::animated::write_gif(&super::animated::Animation {
+                frames,
+                repeat: animation.repeat,
+            })?;
+            return Ok(ToolOutcome::File(ToolOutput {
+                filename: replace_extension(&input.filename, "gif"),
+                content_type: "image/gif".to_string(),
+                data,
+                warnings: Vec::new(),
+                extra_files: Vec::new(),
+                result: Value::Null,
+            }));
         }
-        if horizontal {
-            output = output.fliph();
-        }
-        if vertical {
-            output = output.flipv();
-        }
+
+        let _ = alpha_format;
+        let output = turn(&img, &input.data, extension, normalized, horizontal, vertical);
 
         let data = encode(&output, format, None)?;
         let (extension, content_type) = format_info(format);

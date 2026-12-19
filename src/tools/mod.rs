@@ -6,6 +6,7 @@
 //! Le port Rust garde la meme decomposition : chaque outil est un gestionnaire
 //! qui recoit un contexte et rend un resultat.
 
+pub mod animated;
 pub mod chart;
 pub mod codes;
 pub mod collage_templates;
