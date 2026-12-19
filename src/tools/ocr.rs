@@ -326,18 +326,28 @@ fn tesseract_quality(path: &Path, language: &str) -> (usize, f64) {
 fn detect_language(path: &Path) -> &'static str {
     let latin = tesseract_tsv(path, Some(AUTO_LATIN_LANGUAGES), 6);
     let cjk = tesseract_tsv(path, Some(AUTO_CJK_LANGUAGES), 6);
-    if let (Some(latin), Some(cjk)) = (latin, cjk) {
-        let ratio = cjk.cjk_characters as f64 / cjk.visible_characters.max(1) as f64;
-        let baseline = cjk.cjk_characters >= 2 && ratio >= AUTO_CJK_MIN_SCRIPT_RATIO;
-        let strong = ratio >= AUTO_CJK_STRONG_SCRIPT_RATIO;
-        let comparative = cjk.cjk_characters >= AUTO_CJK_COMPARATIVE_MIN_CHARACTERS
-            && cjk.score >= latin.score;
-        if baseline && (strong || comparative) {
-            return AUTO_CJK_LANGUAGES;
-        }
-        return AUTO_LATIN_LANGUAGES;
+    match (latin, cjk) {
+        (Some(latin), Some(cjk)) => select_language_family(&latin, &cjk),
+        _ => detect_language_fallback(path),
     }
-    detect_language_fallback(path)
+}
+
+/// La famille de langues retenue, d apres les deux lectures.
+///
+/// La presence de caracteres CJK dans la lecture CJK tranche : il en faut
+/// au moins deux, et soit la proportion est forte, soit la lecture CJK est
+/// au moins aussi bonne que la lecture latine.
+fn select_language_family(latin: &Layout, cjk: &Layout) -> &'static str {
+    let ratio = cjk.cjk_characters as f64 / cjk.visible_characters.max(1) as f64;
+    let baseline = cjk.cjk_characters >= 2 && ratio >= AUTO_CJK_MIN_SCRIPT_RATIO;
+    let strong = ratio >= AUTO_CJK_STRONG_SCRIPT_RATIO;
+    let comparative =
+        cjk.cjk_characters >= AUTO_CJK_COMPARATIVE_MIN_CHARACTERS && cjk.score >= latin.score;
+    if baseline && (strong || comparative) {
+        AUTO_CJK_LANGUAGES
+    } else {
+        AUTO_LATIN_LANGUAGES
+    }
 }
 
 /// Le repli quand une des deux sondes echoue : la detection de script de
@@ -553,5 +563,61 @@ impl ToolHandler for OcrPdf {
             result: payload,
             extra_files: Vec::new(),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{select_language_family, Layout, AUTO_CJK_LANGUAGES, AUTO_LATIN_LANGUAGES};
+
+    fn lecture(cjk: usize, visibles: usize, score: f64) -> Layout {
+        Layout {
+            text: String::new(),
+            score,
+            cjk_characters: cjk,
+            visible_characters: visibles,
+        }
+    }
+
+    /// Deux caracteres CJK suffisent quand ils dominent la lecture.
+    #[test]
+    fn deux_caracteres_cjk_retiennent_le_cjk() {
+        let latin = lecture(0, 2, 0.5);
+        let cjk = lecture(2, 2, 0.5);
+        assert_eq!(select_language_family(&latin, &cjk), AUTO_CJK_LANGUAGES);
+    }
+
+    /// Un seul caractere CJK ne suffit pas.
+    #[test]
+    fn un_seul_caractere_cjk_ne_suffit_pas() {
+        let latin = lecture(0, 10, 0.9);
+        let cjk = lecture(1, 10, 0.9);
+        assert_eq!(select_language_family(&latin, &cjk), AUTO_LATIN_LANGUAGES);
+    }
+
+    /// Une presence CJK marginale, et une lecture latine meilleure : le
+    /// latin l'emporte (le rapport comparatif exige cinq caracteres CJK).
+    #[test]
+    fn une_presence_cjk_marginale_et_latine_privilegie() {
+        let latin = lecture(0, 10, 0.9);
+        let cjk = lecture(2, 10, 0.1);
+        assert_eq!(select_language_family(&latin, &cjk), AUTO_LATIN_LANGUAGES);
+    }
+
+    /// Une presence CJK marginale, mais une lecture CJK au moins aussi
+    /// bonne : le CJK l'emporte.
+    #[test]
+    fn une_presence_cjk_marginale_et_cjk_privilegie() {
+        let latin = lecture(0, 10, 0.1);
+        let cjk = lecture(5, 10, 0.5);
+        assert_eq!(select_language_family(&latin, &cjk), AUTO_CJK_LANGUAGES);
+    }
+
+    /// Beaucoup de CJK, meme disperses : la famille CJK l'emporte.
+    #[test]
+    fn une_lecture_cjk_dense_l_emporte() {
+        let latin = lecture(0, 20, 0.2);
+        let cjk = lecture(12, 20, 0.2);
+        assert_eq!(select_language_family(&latin, &cjk), AUTO_CJK_LANGUAGES);
     }
 }
