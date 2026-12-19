@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Verification complete du portage contre l instance en service.
+#
+# Quatre controles, tous joues sur les deux instances :
+#   - le harnais de parite (208 cas : code HTTP, cles de reponse, fichier
+#     produit) ;
+#   - le contrat HTTP (41 cas : ordre 401 / 404 / 415 / 501 / 400-406) ;
+#   - les en-tetes (6 cas : securite, debit) ;
+#   - les schemas des routes que consomme le front embarque (15 cas).
+#
+# Les variables attendues sont celles des scripts de scripts/parity :
+#   SNAP_UPSTREAM_URL, SNAP_RUST_URL, SNAP_UPSTREAM_USERNAME,
+#   SNAP_UPSTREAM_PASSWORD, SNAP_RUST_USERNAME, SNAP_RUST_PASSWORD,
+#   SNAP_UPSTREAM_CHECKOUT.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO"
+
+etat=0
+
+echo "=== harnais de parite ==="
+python3 scripts/parity/compare.py || etat=1
+
+echo
+echo "=== contrat HTTP ==="
+python3 scripts/parity/contract_matrix.py || etat=1
+
+echo
+echo "=== en-tetes HTTP ==="
+python3 scripts/parity/headers.py || etat=1
+
+echo
+echo "=== schemas des routes du front ==="
+python3 scripts/parity/front_routes.py || etat=1
+
+echo
+if [ "$etat" -eq 0 ]; then
+    echo "tous les controles sontsans ecart"
+else
+    echo "au moins un controle a signale un ecart"
+fi
+exit "$etat"
