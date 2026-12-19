@@ -112,9 +112,14 @@ fn index_response(state: &WebDist) -> Response {
 async fn static_handler(State(state): State<WebDist>, uri: Uri) -> Response {
     let path = uri.path();
     if path.starts_with("/api/") {
+        // L enveloppe d erreur de l amont porte toujours le requestId.
+        let request_id = crate::security::current_request_id()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         return (
             StatusCode::NOT_FOUND,
-            axum::Json(json!({ "error": "Not found", "code": "NOT_FOUND" })),
+            axum::Json(
+                json!({ "error": "Not found", "code": "NOT_FOUND", "requestId": request_id }),
+            ),
         )
             .into_response();
     }

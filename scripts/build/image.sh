@@ -26,6 +26,9 @@ if [ "$MODE" = "--prebuilt" ]; then
         exit 1
     fi
 else
+    # Le cache incremental de la cible musl peut perimer : on force la
+    # recompilation du crate.
+    touch src/main.rs
     cargo zigbuild --release --target x86_64-unknown-linux-musl
 fi
 

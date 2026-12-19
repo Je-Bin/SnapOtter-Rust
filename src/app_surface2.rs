@@ -496,9 +496,21 @@ pub async fn list_teams(State(state): State<AppState>) -> Result<Response, ApiEr
 /// GET /api/v1/config/analytics : l'etat du suivi d'usage.
 pub async fn config_analytics(State(state): State<AppState>) -> Result<Response, ApiError> {
     let _ = state;
+    // Le schema est celui de l amont : le client s en sert pour savoir s il
+    // doit activer PostHog et Sentry.
     Ok((
         StatusCode::OK,
-        Json(json!({ "enabled": false, "provider": null })),
+        Json(json!({
+            "enabled": false,
+            "posthogApiKey": "",
+            "posthogHost": "",
+            "posthogProxyPath": "",
+            "feedbackSink": false,
+            "sentryDsn": "",
+            "sentryDsnWeb": "",
+            "posthogSampleRate": 0,
+            "instanceId": "",
+        })),
     )
         .into_response())
 }
@@ -736,6 +748,135 @@ pub async fn cancel_job(
     );
     Ok((StatusCode::OK, Json(json!({ "jobId": job_id, "status": "canceled" }))).into_response())
 }
+/// Les extensions video transcodees en MP4 par l apercu, comme l amont.
+const PREVIEW_VIDEO_EXTS: [&str; 23] = [
+    "avi", "mkv", "wmv", "flv", "mov", "mpg", "mpeg", "m4v", "3gp", "3g2", "ts", "mts",
+    "m2ts", "vob", "divx", "asf", "rm", "rmvb", "f4v", "ogv", "mp4", "webm", "ogg",
+];
+
+/// Les extensions audio transcodees en MP3 par l apercu.
+const PREVIEW_AUDIO_EXTS: [&str; 14] = [
+    "wav", "flac", "aac", "wma", "ogg", "oga", "opus", "m4a", "aiff", "aif", "amr", "ape",
+    "ac3", "mp3",
+];
+
+/// POST /api/v1/preview/generate : transcode un media envoye en MP4 ou MP3.
+///
+/// L amont limite la video a 30 secondes et l audio a 60, et rend les
+/// octets transcodes directement.
+pub async fn preview_generate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "tools:use") {
+        return Err(ApiError::forbidden("Missing permission: tools:use"));
+    }
+    let mut data: Option<(String, Vec<u8>)> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::bad_request(format!("Failed to parse multipart request: {e}")))?
+    {
+        if field.file_name().is_some() {
+            let filename = field.file_name().unwrap_or_default().to_string();
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|e| ApiError::bad_request(e.to_string()))?
+                .to_vec();
+            data = Some((filename, bytes));
+            break;
+        }
+    }
+    let Some((filename, bytes)) = data else {
+        return Err(ApiError::bad_request("No file provided"));
+    };
+    if bytes.is_empty() {
+        return Err(ApiError::bad_request("No file provided"));
+    }
+    let extension = filename
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    let is_video = PREVIEW_VIDEO_EXTS.contains(&extension.as_str());
+    let is_audio = PREVIEW_AUDIO_EXTS.contains(&extension.as_str());
+    if !is_video && !is_audio {
+        return Err(ApiError::bad_request("Unsupported file type for preview"));
+    }
+    let dir = crate::tools::procs::workdir(&ctx_preview(&state), "preview-generate");
+    let input_path = dir.join(format!("input.{extension}"));
+    let output_path = dir.join(if is_video { "output.mp4" } else { "output.mp3" });
+    std::fs::write(&input_path, &bytes).map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut command = std::process::Command::new("ffmpeg");
+    command.arg("-i").arg(&input_path);
+    if is_video {
+        command
+            .arg("-t")
+            .arg("30")
+            .arg("-vf")
+            .arg("scale='min(720,iw)':-2")
+            .arg("-c:v")
+            .arg("libx264")
+            .arg("-preset")
+            .arg("ultrafast")
+            .arg("-crf")
+            .arg("28")
+            .arg("-c:a")
+            .arg("aac")
+            .arg("-b:a")
+            .arg("128k")
+            .arg("-movflags")
+            .arg("+faststart")
+            .arg("-y");
+    } else {
+        command
+            .arg("-t")
+            .arg("60")
+            .arg("-c:a")
+            .arg("libmp3lame")
+            .arg("-b:a")
+            .arg("128k")
+            .arg("-y");
+    }
+    command.arg(&output_path);
+    let status = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .map_err(|e| ApiError::internal(format!("ffmpeg: {e}")))?;
+    if !status.status.success() {
+        let detail = String::from_utf8_lossy(&status.stderr);
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "UNPROCESSABLE_ENTITY",
+            "Could not generate preview",
+        ));
+    }
+    let output = std::fs::read(&output_path).map_err(|e| ApiError::internal(e.to_string()))?;
+    let content_type = if is_video { "video/mp4" } else { "audio/mpeg" };
+    Ok((
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, content_type)],
+        output,
+    )
+        .into_response())
+}
+
+/// Un contexte de travail minimal pour l apercu.
+fn ctx_preview(state: &AppState) -> crate::tools::ToolContext {
+    crate::tools::ToolContext {
+        job_id: "preview-generate".to_string(),
+        inputs: Vec::new(),
+        settings: json!({}),
+        scratch_dir: state.cfg.workspace_dir.clone(),
+        base_path: state.cfg.base_path.clone(),
+        report: Box::new(|_percent, _stage| {}),
+    }
+}
+
 /// POST /api/v1/preview : un apercu WebP d'un fichier envoye.
 ///
 /// Les formats que le navigateur ne sait pas afficher (HEIC, TIFF, PSD...)

@@ -72,7 +72,15 @@ fn settings_of(parts: &[Part]) -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
-/// POST /api/v1/tools/image/gif-tools/info : les metadonnees d'une GIF.
+/// Le delai d une image animee, en millisecondes.
+fn frame_delay(frame: &image::Frame) -> (u32, u32) {
+    frame.delay().numer_denom_ms()
+}
+
+/// POST /api/v1/tools/image/gif-tools/info : les metadonnees d une image.
+///
+/// L amont lit les metadonnees avec sharp, quel que soit le format : une
+/// image fixe a une page et un delai de 100 ms par page.
 pub async fn gif_tools_info(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -84,18 +92,32 @@ pub async fn gif_tools_info(
     }
     let parts = read_parts(&mut multipart).await?;
     let file = first_file(&parts).ok_or_else(|| ApiError::bad_request("No file provided"))?;
-    let decoder = image::codecs::gif::GifDecoder::new(Cursor::new(file.data.clone()))
-        .map_err(|_| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "UNPROCESSABLE_ENTITY", "Could not read image metadata"))?;
-    let mut width = 0u32;
-    let mut height = 0u32;
+    let (width, height) = image::ImageReader::new(Cursor::new(&file.data))
+        .with_guessed_format()
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNPROCESSABLE_ENTITY",
+                "Could not read image metadata",
+            )
+        })?
+        .into_dimensions()
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNPROCESSABLE_ENTITY",
+                "Could not read image metadata",
+            )
+        })?;
+    // Les pages et les delais ne concernent que les images animees.
     let mut delays: Vec<u64> = Vec::new();
-    for frame in image::AnimationDecoder::into_frames(decoder) {
-        let frame = frame.map_err(|_| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "UNPROCESSABLE_ENTITY", "Could not read image metadata"))?;
-        let (numer, denom) = frame_delay(&frame);
-        delays.push(numer as u64 / denom.max(1) as u64);
-        let buffer = frame.into_buffer();
-        width = buffer.width();
-        height = buffer.height();
+    if let Ok(decoder) = image::codecs::gif::GifDecoder::new(Cursor::new(file.data.clone())) {
+        for frame in image::AnimationDecoder::into_frames(decoder) {
+            if let Ok(frame) = frame {
+                let (numer, denom) = frame_delay(&frame);
+                delays.push(numer as u64 / denom.max(1) as u64);
+            }
+        }
     }
     let pages = delays.len().max(1);
     if delays.is_empty() {
@@ -117,16 +139,11 @@ pub async fn gif_tools_info(
         .into_response())
 }
 
-/// Le delai d'une frame, en millisecondes.
-fn frame_delay(frame: &image::Frame) -> (u32, u32) {
-    frame.delay().numer_denom_ms()
-}
-
-/// Le rectangle de selection d'une image (pour les thumbnails).
-fn unused() {}
-
-/// POST /api/v1/tools/image/edit-metadata/inspect : les metadonnees d'une
+/// POST /api/v1/tools/image/edit-metadata/inspect : les metadonnees d une
 /// image, sans les modifier.
+///
+/// Le schema est celui de l amont : les sections EXIF, IPTC, XMP et GPS
+/// groupees, les mots-cles, le nom du fichier et sa taille.
 pub async fn image_metadata_inspect(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -138,15 +155,119 @@ pub async fn image_metadata_inspect(
     }
     let parts = read_parts(&mut multipart).await?;
     let file = first_file(&parts).ok_or_else(|| ApiError::bad_request("No image file provided"))?;
-    let metadata = exiftool_json(&state, file)?;
+    let metadata = exiftool_metadata(&state, file)?;
     Ok((
         StatusCode::OK,
-        Json(json!({ "metadata": metadata, "fileSize": file.data.len() })),
+        Json(json!({
+            "filename": file.filename,
+            "fileSize": file.data.len(),
+            "exif": metadata.exif,
+            "iptc": metadata.iptc,
+            "xmp": metadata.xmp,
+            "gps": metadata.gps,
+            "keywords": metadata.keywords,
+        })),
     )
         .into_response())
 }
 
-/// Lit les metadonnees d'un fichier avec exiftool.
+/// Les metadonnees groupees par section, comme l amont.
+struct GroupedMetadata {
+    exif: Value,
+    iptc: Value,
+    xmp: Value,
+    gps: Value,
+    icc: Value,
+    keywords: Vec<String>,
+}
+
+/// Lit les metadonnees d un fichier avec exiftool et les groupe.
+fn exiftool_metadata(state: &AppState, file: &Part) -> Result<GroupedMetadata, ApiError> {
+    let raw = exiftool_json(state, file)?;
+    let mut exif = serde_json::Map::new();
+    let mut iptc = serde_json::Map::new();
+    let mut xmp = serde_json::Map::new();
+    let mut gps = serde_json::Map::new();
+    let mut icc = serde_json::Map::new();
+    let mut keywords: Vec<String> = Vec::new();
+    let fields = raw
+        .as_array()
+        .and_then(|items| items.first())
+        .and_then(|item| item.as_object())
+        .cloned()
+        .unwrap_or_default();
+    for (key, value) in &fields {
+        if key == "SourceFile" {
+            continue;
+        }
+        let (group, field) = match key.split_once(':') {
+            Some((group, field)) => (group, field),
+            None => ("File", key.as_str()),
+        };
+        match group {
+            "EXIF" => {
+                exif.insert(field.to_string(), value.clone());
+            }
+            "IPTC" => {
+                if field == "Keywords" {
+                    collect_keywords(value, &mut keywords);
+                }
+                iptc.insert(field.to_string(), value.clone());
+            }
+            "XMP" => {
+                if field == "Subject" {
+                    collect_keywords(value, &mut keywords);
+                }
+                xmp.insert(field.to_string(), value.clone());
+            }
+            "GPS" | "Composite" => {
+                if field.starts_with("GPS") || field == "GPSPosition" {
+                    gps.insert(field.to_string(), value.clone());
+                }
+            }
+            "ICC" => {
+                icc.insert(field.to_string(), value.clone());
+            }
+            _ => {}
+        }
+    }
+    // Les mots-cles sont dedoublonnes, l ordre d apparition est conserve.
+    let mut seen = std::collections::HashSet::new();
+    keywords.retain(|keyword| seen.insert(keyword.clone()));
+    let empty = |map: serde_json::Map<String, Value>| {
+        if map.is_empty() {
+            Value::Null
+        } else {
+            Value::Object(map)
+        }
+    };
+    Ok(GroupedMetadata {
+        exif: empty(exif),
+        iptc: empty(iptc),
+        xmp: empty(xmp),
+        gps: empty(gps),
+        icc: empty(icc),
+        keywords,
+    })
+}
+
+/// Ajoute les mots-cles d une valeur ExifTool (un ou plusieurs).
+fn collect_keywords(value: &Value, keywords: &mut Vec<String>) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                keywords.push(match item {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                });
+            }
+        }
+        Value::Null => {}
+        other => keywords.push(other.to_string()),
+    }
+}
+
+/// Lit les metadonnees d un fichier avec exiftool.
 fn exiftool_json(state: &AppState, file: &Part) -> Result<Value, ApiError> {
     let dir = crate::tools::procs::workdir(
         &crate::tools::ToolContext {
@@ -163,8 +284,9 @@ fn exiftool_json(state: &AppState, file: &Part) -> Result<Value, ApiError> {
     std::fs::write(&path, &file.data).map_err(|e| ApiError::internal(e.to_string()))?;
     let output = Command::new("exiftool")
         .arg("-json")
-        .arg("-a")
-        .arg("-G1")
+        .arg("-G")
+        .arg("-struct")
+        .arg("-n")
         .arg(&path)
         .output()
         .map_err(|e| ApiError::internal(format!("exiftool: {e}")))?;
@@ -172,6 +294,7 @@ fn exiftool_json(state: &AppState, file: &Part) -> Result<Value, ApiError> {
     let parsed: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!([]));
     Ok(parsed)
 }
+
 
 /// POST /api/v1/tools/image/strip-metadata/inspect : les metadonnees qui
 /// seraient retirees.
@@ -186,18 +309,25 @@ pub async fn strip_metadata_inspect(
     }
     let parts = read_parts(&mut multipart).await?;
     let file = first_file(&parts).ok_or_else(|| ApiError::bad_request("No image file provided"))?;
-    let metadata = exiftool_json(&state, file)?;
-    let count = metadata
-        .as_array()
-        .and_then(|items| items.first())
-        .and_then(|item| item.as_object())
-        .map(|fields| fields.len())
-        .unwrap_or(0);
-    Ok((
-        StatusCode::OK,
-        Json(json!({ "metadata": metadata, "fields": count, "fileSize": file.data.len() })),
-    )
-        .into_response())
+    let metadata = exiftool_metadata(&state, file)?;
+    // Le schema de l amont : le nom du fichier, sa taille, et les sections
+    // presentes dans l image.
+    let mut payload = serde_json::Map::new();
+    payload.insert("filename".to_string(), json!(file.filename));
+    payload.insert("fileSize".to_string(), json!(file.data.len()));
+    if !metadata.exif.is_null() {
+        payload.insert("exif".to_string(), metadata.exif.clone());
+    }
+    if !metadata.gps.is_null() {
+        payload.insert("gps".to_string(), metadata.gps.clone());
+    }
+    if !metadata.icc.is_null() {
+        payload.insert("icc".to_string(), metadata.icc.clone());
+    }
+    if !metadata.xmp.is_null() {
+        payload.insert("xmp".to_string(), metadata.xmp.clone());
+    }
+    Ok((StatusCode::OK, Json(Value::Object(payload))).into_response())
 }
 
 /// POST /api/v1/tools/image/image-enhancement/analyze : l'analyse de

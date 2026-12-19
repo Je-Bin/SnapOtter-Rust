@@ -792,6 +792,10 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/feedback"), post(crate::app_surface2::feedback))
         .route(&format!("{base}/api/v1/fetch-urls"), post(crate::app_surface2::fetch_urls))
         .route(&format!("{base}/api/v1/preview"), post(crate::app_surface2::preview))
+        .route(
+            &format!("{base}/api/v1/preview/generate"),
+            post(crate::app_surface2::preview_generate),
+        )
         .route(&format!("{base}/api/v1/readyz"), get(crate::app_surface2::readyz))
         .route(&format!("{base}/api/v1/jobs/{{job_id}}/cancel"), post(crate::app_surface2::cancel_job))
         .route(

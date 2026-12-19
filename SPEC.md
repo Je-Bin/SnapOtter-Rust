@@ -386,13 +386,19 @@ le transformer. Le port les sert aussi :
 
 | Route | Amont | Port |
 |---|---|---|
-| `gif-tools/info` | metadonnees de la GIF (pages, delais, boucle, duree) | les memes champs |
-| `edit-metadata/inspect` | metadonnees EXIF du fichier, sans ecriture | idem (exiftool) |
-| `strip-metadata/inspect` | metadonnees qui seraient retirees | idem |
-| `image-enhancement/analyze` | scores d'analyse (exposition, contraste, couleurs) | idem |
+| `gif-tools/info` | metadonnees de l'image, quel que soit le format (pages, delais, boucle, duree) | le meme schema |
+| `edit-metadata/inspect` | sections EXIF, IPTC, XMP et GPS groupees, plus les mots-cles | le meme schema (exiftool, memes groupes) |
+| `strip-metadata/inspect` | nom du fichier, taille, et les sections presentes dans l'image | le meme schema |
+| `image-enhancement/analyze` | `scores`, `corrections`, `issues`, `suggestedMode` | le meme schema, avec le meme algorithme (luminance BT.601, vignette 256 px) |
 | `pdf-to-image/info` | nombre de pages du PDF | idem |
 | `pdf-to-image/preview` | vignettes JPEG des pages | idem |
 | `{section}/{outil}/batch` | un outil applique a plusieurs fichiers, en ZIP | idem |
+
+Ces reponses sont consommees par le front embarque : `image-enhancement`
+en lit `scores.exposure`, `corrections`, `issues` et `suggestedMode`, et le
+panneau de metadonnees lit les sections d'`edit-metadata/inspect`. Un schema
+different casse le client ; le controle `scripts/parity/front_routes.py`
+compare les reponses des deux instances sur les routes que le front utilise.
 
 Comme l amont, un outil qui exige un pack de fonctions absent refuse la
 requete **avant** d en lire le corps : la reponse est 501
@@ -401,8 +407,10 @@ controle dans une couche intermediate, avant l'extraction du multipart.
 ### Surface applicative : ce que l instance en service sert reellement
 
 La specification OpenAPI de l amont annonce 418 routes, mais l instance en
-service n en sert qu une partie : les routes MFA, SAML, `/api/v1/upload`,
-`/api/v1/preview/generate` et les sous-routes de quelques outils
+service n en sert qu une partie : les routes MFA et SAML repondent 404, et
+`/api/v1/schedules`, `/api/v1/tool-presets`, `/api/v1/config/limits` et
+`/api/v1/shares` repondent 404 elle aussi. En revanche `/api/v1/upload` et
+`/api/v1/preview/generate` sont bien servies (en POST)
 (`gif-tools/info`, `edit-metadata/inspect`, ...) repondent 404 sur l instance
 de reference. Le port suit l instance, pas la specification : il sert les
 memes routes, avec les memes codes et les memes formes.

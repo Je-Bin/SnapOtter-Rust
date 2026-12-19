@@ -40,98 +40,353 @@ fn hex_to_rgba(hex: &str, alpha: u8) -> Rgba<u8> {
     Rgba([parse(0), parse(2), parse(4), alpha])
 }
 
-/// Mesures de ton et de couleur d'une image.
-struct Analysis {
+/// La longueur maximale du cote sur lequel la tone et la chroma sont
+/// mesurees, comme l amont.
+const TONE_SAMPLE_EDGE: u32 = 256;
+
+/// Part de l image en ombre pour qu elle soit jugee contre-jour.
+const BACKLIT_SHADOW_SHARE: f64 = 0.15;
+/// Part de l image en hautes lumieres pour qu elle soit jugee contre-jour.
+const BACKLIT_HIGHLIGHT_SHARE: f64 = 0.25;
+/// Ecart de lumiere minimal entre la zone claire et le reste.
+const BACKLIT_LIGHT_LEAD: f64 = 20.0;
+/// Ecart rouge-bleu sous lequel l equilibre des blancs est laisse tel quel.
+const WB_DEAD_ZONE: f64 = 12.5;
+/// Chroma moyen sous lequel une photo est jugee neutre.
+const NEUTRAL_CHROMA: f64 = 6.0;
+/// Chroma maximal d une teinte.
+const TINT_MAX_CHROMA: f64 = 15.0;
+/// Marge de teinte au-dessus de la dispersion des canaux.
+const TINT_MARGIN: f64 = 3.0;
+
+/// Les notes de qualite d une image, comme l amont.
+struct Scores {
     exposure: f64,
     contrast: f64,
     white_balance: f64,
     saturation: f64,
     sharpness: f64,
     noise: f64,
-    red_blue_gap: f64,
-    backlit: bool,
 }
 
-/// Analyse l'image comme le fait l'amont.
-fn analyze(image: &DynamicImage) -> Analysis {
-    let rgb = image.to_rgb8();
-    let mut total = 0.0f64;
-    let mut sum_squares = 0.0f64;
-    let mut count = 0.0f64;
-    let mut channel_sum = [0.0f64; 3];
-    let mut chroma_sum = 0.0f64;
-    let mut histogram = [0u64; 256];
-    for pixel in rgb.pixels() {
-        let luma = 0.2126 * pixel.0[0] as f64 + 0.7152 * pixel.0[1] as f64 + 0.0722 * pixel.0[2] as f64;
-        total += luma;
-        sum_squares += luma * luma;
-        count += 1.0;
-        histogram[luma as usize % 256] += 1;
-        for channel in 0..3 {
-            channel_sum[channel] += pixel.0[channel] as f64;
+/// Mesures de ton et de couleur d une image.
+struct Analysis {
+    scores: Scores,
+    red_blue_gap: f64,
+    backlit: bool,
+    neutral: bool,
+    /// Part de l image en ombre.
+    shadows: f64,
+}
+
+/// La luminance ponderee BT.601, comme l amont.
+fn luma(pixel: &[u8; 3]) -> f64 {
+    0.299 * pixel[0] as f64 + 0.587 * pixel[1] as f64 + 0.114 * pixel[2] as f64
+}
+
+/// La distribution des tons, mesuree sur une vignette.
+struct Tones {
+    shadows: f64,
+    highlights: f64,
+    top_lead: f64,
+    border_lead: f64,
+}
+
+/// La vignette sur laquelle la tone et la chroma sont mesurees.
+fn sample_thumbnail(image: &DynamicImage) -> DynamicImage {
+    let (width, height) = (image.width(), image.height());
+    if width.max(height) <= TONE_SAMPLE_EDGE {
+        return image.clone();
+    }
+    image.thumbnail(TONE_SAMPLE_EDGE, TONE_SAMPLE_EDGE)
+}
+
+/// La distribution des tons : part des ombres, part des hautes lumieres, et
+/// ou se trouve la lumiere.
+fn measure_tones(sample: &DynamicImage) -> Tones {
+    let grey = sample.to_luma8();
+    let (width, height) = (grey.width() as usize, grey.height() as usize);
+    if width == 0 || height == 0 {
+        return Tones { shadows: 0.0, highlights: 0.0, top_lead: 0.0, border_lead: 0.0 };
+    }
+    let mut sums = [0.0f64; 4];
+    let mut counts = [0u64; 4];
+    let mut shadows = 0u64;
+    let mut highlights = 0u64;
+    for y in 0..height {
+        let band = if y < height / 3 {
+            Some(0)
+        } else if y >= (height * 2) / 3 {
+            Some(1)
+        } else {
+            None
+        };
+        let mid_row = y >= height / 4 && y < (height * 3) / 4;
+        for x in 0..width {
+            let value = grey.get_pixel(x as u32, y as u32)[0];
+            if value < 64 {
+                shadows += 1;
+            } else if value >= 192 {
+                highlights += 1;
+            }
+            if let Some(index) = band {
+                sums[index] += value as f64;
+                counts[index] += 1;
+            }
+            let ring = if mid_row && x >= width / 4 && x < (width * 3) / 4 {
+                2
+            } else {
+                3
+            };
+            sums[ring] += value as f64;
+            counts[ring] += 1;
         }
+    }
+    let mean = |index: usize| {
+        if counts[index] > 0 {
+            sums[index] / counts[index] as f64
+        } else {
+            0.0
+        }
+    };
+    let total = (width * height).max(1) as f64;
+    Tones {
+        shadows: shadows as f64 / total,
+        highlights: highlights as f64 / total,
+        top_lead: mean(0) - mean(1),
+        border_lead: mean(3) - mean(2),
+    }
+}
+
+/// Le chroma moyen par pixel : l ecart max-min des canaux.
+fn measure_chroma(sample: &DynamicImage) -> f64 {
+    let rgb = sample.to_rgb8();
+    let mut sum = 0.0f64;
+    let mut count = 0.0f64;
+    for pixel in rgb.pixels() {
         let max = pixel.0[0].max(pixel.0[1]).max(pixel.0[2]);
         let min = pixel.0[0].min(pixel.0[1]).min(pixel.0[2]);
-        chroma_sum += (max - min) as f64;
+        sum += (max - min) as f64;
+        count += 1.0;
     }
-    if count == 0.0 {
+    if count > 0.0 {
+        sum / count
+    } else {
+        0.0
+    }
+}
+
+/// Borne une valeur entre deux bornes.
+fn clamp(value: f64, low: f64, high: f64) -> f64 {
+    value.max(low).min(high)
+}
+
+/// Analyse l'image comme le fait l amont.
+fn analyze(image: &DynamicImage) -> Analysis {
+    let rgb = image.to_rgb8();
+    let pixels = (rgb.width() as f64) * (rgb.height() as f64);
+    if pixels == 0.0 {
         return Analysis {
-            exposure: 50.0,
-            contrast: 50.0,
-            white_balance: 50.0,
-            saturation: 20.0,
-            sharpness: 50.0,
-            noise: 50.0,
+            scores: Scores {
+                exposure: 50.0,
+                contrast: 50.0,
+                white_balance: 50.0,
+                saturation: 20.0,
+                sharpness: 50.0,
+                noise: 50.0,
+            },
             red_blue_gap: 0.0,
             backlit: false,
+            neutral: true,
+            shadows: 0.0,
         };
     }
-    let mean = total / count;
-    let variance = (sum_squares / count - mean * mean).max(0.0);
-    let deviation = variance.sqrt();
-    let red = channel_sum[0] / count;
-    let green = channel_sum[1] / count;
-    let blue = channel_sum[2] / count;
-    let spread = red.max(green).max(blue) - red.min(green).min(blue);
-    let chroma = chroma_sum / count;
-    // Entropie de l'histogramme : une image bruitsee a une entropie haute.
+    let mut sums = [0.0f64; 3];
+    let mut squares = [0.0f64; 3];
+    let mut histogram = [0u64; 256];
+    for pixel in rgb.pixels() {
+        for channel in 0..3 {
+            let value = pixel.0[channel] as f64;
+            sums[channel] += value;
+            squares[channel] += value * value;
+        }
+        histogram[luma(&pixel.0).round().clamp(0.0, 255.0) as usize] += 1;
+    }
+    let mut means = [0.0f64; 3];
+    let mut stdevs = [0.0f64; 3];
+    for channel in 0..3 {
+        means[channel] = sums[channel] / pixels;
+        let variance = (squares[channel] / pixels - means[channel] * means[channel]).max(0.0);
+        stdevs[channel] = variance.sqrt();
+    }
+    let mean_lum = 0.299 * means[0] + 0.587 * means[1] + 0.114 * means[2];
+    let stdev_lum = 0.299 * stdevs[0] + 0.587 * stdevs[1] + 0.114 * stdevs[2];
     let entropy: f64 = histogram
         .iter()
         .filter(|value| **value > 0)
         .map(|value| {
-            let probability = *value as f64 / count;
+            let probability = *value as f64 / pixels;
             -probability * probability.log2()
         })
         .sum();
-    // Les zones sombres et claires comptent pour le dos du contre-jour.
-    let shadows = histogram[..64].iter().sum::<u64>() as f64 / count;
-    let highlights = histogram[192..].iter().sum::<u64>() as f64 / count;
-    let backlit = shadows >= 0.15 && highlights >= 0.25;
+
+    let sample = sample_thumbnail(image);
+    let chroma = measure_chroma(&sample);
+    let tones = measure_tones(&sample);
+    let spread = means[0].max(means[1]).max(means[2]) - means[0].min(means[1]).min(means[2]);
+    let neutral = chroma < NEUTRAL_CHROMA || (chroma < TINT_MAX_CHROMA && chroma - spread < TINT_MARGIN);
+    let backlit = tones.shadows >= BACKLIT_SHADOW_SHARE
+        && tones.highlights >= BACKLIT_HIGHLIGHT_SHARE
+        && tones.top_lead.max(tones.border_lead) >= BACKLIT_LIGHT_LEAD;
+
+    let scores = Scores {
+        exposure: clamp((mean_lum / 255.0 * 100.0).round(), 0.0, 100.0),
+        contrast: clamp((stdev_lum / 1.2).round(), 0.0, 100.0),
+        white_balance: clamp((50.0 - spread * 0.8).round(), 0.0, 100.0),
+        saturation: clamp((20.0 + chroma * 0.75).round(), 0.0, 100.0),
+        sharpness: clamp((stdev_lum * 0.8 + 10.0).round(), 0.0, 100.0),
+        noise: clamp((100.0 - (entropy - 5.0) * 20.0).round(), 0.0, 100.0),
+    };
     Analysis {
-        exposure: (mean / 255.0 * 100.0).round(),
-        contrast: (deviation / 1.2).round(),
-        white_balance: (50.0 - spread * 0.8).round(),
-        saturation: (20.0 + chroma * 0.75).round(),
-        sharpness: (deviation * 0.8 + 10.0).round(),
-        noise: (100.0 - (entropy - 5.0) * 20.0).round(),
-        red_blue_gap: red - blue,
+        scores,
+        red_blue_gap: means[0] - means[2],
         backlit,
+        neutral,
+        shadows: tones.shadows,
     }
 }
 
-/// L'analyse d'une image, sous forme JSON (route d'analyse).
+/// Une correction nulle dans la zone [lo, hi], et proportionnelle au-dehors.
+fn dead_zone_correction(score: f64, low: f64, high: f64, factor: f64) -> f64 {
+    if score >= low && score <= high {
+        return 0.0;
+    }
+    if score < low {
+        return clamp(((low - score) * factor).round(), 0.0, 60.0);
+    }
+    clamp(((high - score) * factor).round(), -60.0, 0.0)
+}
+
+/// La correction d equilibre des blancs, sur l axe rouge-bleu.
+fn white_balance_correction(red_blue_gap: f64) -> f64 {
+    let excess = red_blue_gap.abs() - WB_DEAD_ZONE;
+    if excess <= 0.0 {
+        return 0.0;
+    }
+    let magnitude = clamp((excess * 0.4).round(), 0.0, 60.0);
+    if red_blue_gap > 0.0 {
+        -magnitude
+    } else {
+        magnitude
+    }
+}
+
+/// Les corrections calculees, comme l amont.
+fn compute_corrections(analysis: &Analysis) -> Value {
+    let scores = &analysis.scores;
+    let mean_based = dead_zone_correction(scores.exposure, 40.0, 60.0, 0.8);
+    let brightness = if analysis.backlit {
+        mean_based.max(clamp((analysis.shadows * 100.0).round(), 10.0, 40.0))
+    } else {
+        mean_based
+    };
+    let contrast = dead_zone_correction(scores.contrast, 40.0, 60.0, 0.6);
+    let temperature = white_balance_correction(analysis.red_blue_gap);
+    let saturation = if scores.saturation < 40.0 && !analysis.neutral {
+        clamp(((40.0 - scores.saturation) * 0.6).round(), 0.0, 30.0)
+    } else if scores.saturation > 60.0 {
+        clamp(((60.0 - scores.saturation) * 0.4).round(), -20.0, 0.0)
+    } else {
+        0.0
+    };
+    let sharpness = if scores.sharpness < 40.0 {
+        clamp(((40.0 - scores.sharpness) * 1.0).round(), 0.0, 50.0)
+    } else {
+        0.0
+    };
+    let denoise = if scores.noise < 25.0 {
+        5.0
+    } else if scores.noise < 35.0 {
+        3.0
+    } else {
+        0.0
+    };
+    let mut corrections = json!({
+        "brightness": brightness,
+        "contrast": contrast,
+        "temperature": temperature,
+        "saturation": saturation,
+        "sharpness": sharpness,
+        "denoise": denoise,
+    });
+    if analysis.backlit {
+        corrections["backlit"] = json!(true);
+    }
+    corrections
+}
+
+/// Les problemes detectes, comme l amont.
+fn detect_issues(analysis: &Analysis) -> Vec<&'static str> {
+    let scores = &analysis.scores;
+    let mut issues = Vec::new();
+    if scores.exposure < 35.0 {
+        issues.push("underexposed");
+    }
+    if scores.exposure > 70.0 && !analysis.backlit {
+        issues.push("overexposed");
+    }
+    if scores.contrast < 35.0 {
+        issues.push("low-contrast");
+    }
+    if scores.white_balance < 35.0 {
+        issues.push("color-cast");
+    }
+    if scores.saturation < 30.0 && !analysis.neutral {
+        issues.push("desaturated");
+    }
+    if scores.sharpness < 35.0 {
+        issues.push("soft-focus");
+    }
+    if scores.noise < 30.0 {
+        issues.push("noisy");
+    }
+    issues
+}
+
+/// Le mode d amelioration suggere, comme l amont.
+fn suggest_mode(analysis: &Analysis) -> &'static str {
+    let scores = &analysis.scores;
+    if scores.exposure < 30.0 {
+        return "low-light";
+    }
+    if scores.contrast > 60.0 && scores.saturation < 30.0 {
+        return "document";
+    }
+    "auto"
+}
+
+/// L analyse d une image, sous forme JSON (route d analyse).
+///
+/// Le schema est celui de l amont : les notes, les corrections, les
+/// problemes detectes et le mode suggere. Le front le consomme tel quel.
 pub fn analyze_json(image: &DynamicImage) -> Value {
     let analysis = analyze(image);
+    let scores = &analysis.scores;
     json!({
-        "exposure": analysis.exposure,
-        "contrast": analysis.contrast,
-        "whiteBalance": analysis.white_balance,
-        "saturation": analysis.saturation,
-        "sharpness": analysis.sharpness,
-        "noise": analysis.noise,
-        "backlit": analysis.backlit,
+        "scores": {
+            "exposure": scores.exposure,
+            "contrast": scores.contrast,
+            "whiteBalance": scores.white_balance,
+            "saturation": scores.saturation,
+            "sharpness": scores.sharpness,
+            "noise": scores.noise,
+        },
+        "corrections": compute_corrections(&analysis),
+        "issues": detect_issues(&analysis),
+        "suggestedMode": suggest_mode(&analysis),
     })
 }
+
 
 /// Outil image-enhancement : corrige lumiere, contraste, couleurs, nettete.
 pub struct ImageEnhancement;
@@ -180,53 +435,22 @@ impl ToolHandler for ImageEnhancement {
                 .unwrap_or(true)
         };
 
-        // Corrections calculees comme en amont.
-        let mut brightness = if analysis.exposure < 40.0 {
-            ((40.0 - analysis.exposure) * 0.8).clamp(0.0, 60.0)
-        } else if analysis.exposure > 60.0 {
-            ((60.0 - analysis.exposure) * 0.6).clamp(-60.0, 0.0)
-        } else {
-            0.0
-        };
-        if analysis.backlit && mode != "document" {
-            brightness = brightness
-                .max((analysis.exposure * 100.0).clamp(10.0, 40.0).min(40.0));
-        }
-        let contrast = if analysis.contrast < 40.0 {
-            (40.0 - analysis.contrast) * 0.6
-        } else if analysis.contrast > 60.0 {
-            (60.0 - analysis.contrast) * 0.6
-        } else {
-            0.0
-        };
-        let excess = (analysis.red_blue_gap.abs() - 12.5).max(0.0);
-        let temperature = -(excess * 0.4).round().min(60.0);
-        let saturation = if analysis.saturation < 40.0 {
-            ((40.0 - analysis.saturation) * 0.6).clamp(0.0, 30.0)
-        } else if analysis.saturation > 60.0 {
-            ((60.0 - analysis.saturation) * 0.4).clamp(-20.0, 0.0)
-        } else {
-            0.0
-        };
-        let sharpness = if analysis.sharpness < 40.0 {
-            (40.0 - analysis.sharpness).clamp(0.0, 50.0)
-        } else {
-            0.0
-        };
-        let denoise = if analysis.noise < 25.0 {
-            5.0
-        } else if analysis.noise < 35.0 {
-            3.0
-        } else {
-            0.0
-        };
+        // Les corrections calculees comme en amont, puis multiplies par le
+        // preset du mode et par l intensite.
+        let corrections = compute_corrections(&analysis);
+        let brightness = corrections["brightness"].as_f64().unwrap_or(0.0);
+        let contrast = corrections["contrast"].as_f64().unwrap_or(0.0);
+        let temperature = corrections["temperature"].as_f64().unwrap_or(0.0);
+        let saturation = corrections["saturation"].as_f64().unwrap_or(0.0);
+        let sharpness = corrections["sharpness"].as_f64().unwrap_or(0.0);
+        let denoise = corrections["denoise"].as_f64().unwrap_or(0.0);
 
         let brightness_adj = brightness * preset[0] * scale;
-        let contrast_adj = contrast * preset[7] * scale;
-        let temperature_adj = temperature * preset[3] * scale;
-        let saturation_adj = saturation * preset[4] * scale;
-        let sharpness_adj = sharpness * preset[5] * scale;
-        let denoise_adj = denoise * preset[6] * scale;
+        let contrast_adj = contrast * preset[1] * scale;
+        let temperature_adj = temperature * preset[2] * scale;
+        let saturation_adj = saturation * preset[3] * scale;
+        let sharpness_adj = sharpness * preset[4] * scale;
+        let denoise_adj = denoise * preset[5] * scale;
 
         // Application avec ImageMagick : meme ordre que l'amont.
         let binary = super::image_ops2::magick_binary().ok_or_else(|| {
