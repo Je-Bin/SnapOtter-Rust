@@ -12,16 +12,26 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
+        chromium \
         curl \
         ffmpeg \
+        fonts-dejavu-core \
+        fonts-liberation \
         ghostscript \
         imagemagick \
+        libvips-tools \
+        librsvg2-bin \
         libreoffice-writer \
         libreoffice-calc \
         libreoffice-impress \
         libimage-exiftool-perl \
         poppler-utils \
+        python3 \
+        python3-venv \
         qpdf \
+        qrencode \
+        zbar-tools \
+        zint \
         tesseract-ocr \
         tesseract-ocr-fra \
         tesseract-ocr-deu \
@@ -44,7 +54,43 @@ RUN curl -fsSL -o /tmp/pdfcpu.tar.xz \
     && install -m 0755 /tmp/pdfcpu_*/pdfcpu /usr/local/bin/pdfcpu \
     && rm -rf /tmp/pdfcpu_* /tmp/pdfcpu.tar.xz
 
+
+# Moteur Python : les memes bibliotheques que l'amont (PyMuPDF pour le
+# caviardage et les signatures, pdf2docx pour le PDF vers Word, fontTools
+# pour les polices, zxing-cpp pour la lecture des codes-barres, Playwright
+# pour les captures d'ecran).
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/venv/bin/pip install --no-cache-dir \
+        pymupdf \
+        fonttools \
+        brotli \
+        pdf2docx \
+        zxing-cpp \
+        pillow \
+        numpy \
+        playwright
+
+# Les polices de l'amont (memes) et les modeles de memes.
+COPY assets/fonts /usr/share/fonts/truetype/snapotter
+COPY assets/meme-templates /usr/local/share/snapotter/meme-templates
+
+# Les scripts Python appeles par le serveur Rust.
+COPY scripts/py /usr/local/share/snapotter/py
+
 COPY target/x86_64-unknown-linux-musl/release/snapotter-rs /usr/local/bin/snapotter-rs
+
+
+# caire : moteur de redimensionnement "content-aware" (seam carving), celui de
+# l'amont.
+ARG CAIRE_VERSION=1.6.1
+ARG CAIRE_SHA256=bcbede7861c54c100e7af0b107b9b047f6b9d0af4bb130ea6e3668a653e32ff9
+RUN curl -fsSL -o /tmp/caire.tar.gz \
+      "https://github.com/esimov/caire/releases/download/v${CAIRE_VERSION}/caire-${CAIRE_VERSION}-linux-amd64.tar.gz" \
+    && echo "${CAIRE_SHA256}  /tmp/caire.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/caire.tar.gz -C /tmp \
+    && install -m 0755 /tmp/caire-*/caire /usr/local/bin/caire \
+    && rm -rf /tmp/caire-* /tmp/caire.tar.gz
 
 # pandoc 3.10, la version de l'amont : le paquet Debian est plus ancien et
 # produit un HTML different.

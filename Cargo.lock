@@ -1635,6 +1635,7 @@ dependencies = [
  "chrono",
  "csv",
  "fancy-regex",
+ "gif",
  "hex",
  "hmac",
  "image",

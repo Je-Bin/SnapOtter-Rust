@@ -499,6 +499,38 @@ def compare_get(path, label, compare_values=True, ignore_paths=()):
     return verdict
 
 
+
+def compare_json_body_tool(path, body, label):
+    """Compare un outil dont la requete est un corps JSON (QR, codes-barres)."""
+    results = {}
+    blobs = {}
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+        status, payload, _ = call(base, "POST", path, token=token, body=json.dumps(body).encode(),
+                                   ctype="application/json")
+        out = {"status": status, "cles": sorted(payload.keys()) if isinstance(payload, dict) else []}
+        if isinstance(payload, dict) and payload.get("downloadUrl"):
+            s2, blob, _ = call(base, "GET", payload["downloadUrl"], raw=True)
+            out["telechargement"] = s2
+            out["octets"] = len(blob)
+            blobs[name] = blob
+        if isinstance(payload, dict) and payload.get("error"):
+            out["erreur"] = payload.get("error")
+        results[name] = out
+    memes_cles = results["amont"]["cles"] == results["rust"]["cles"]
+    meme_statut = results["amont"]["status"] == results["rust"]["status"]
+    amont_png = decode_png(blobs["amont"]) if blobs.get("amont") else None
+    rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
+    ecart = pixel_difference(amont_png, rust_png)
+    results["ecart_pixels"] = ecart
+    if "amont" in blobs and "rust" in blobs and ecart is not None:
+        verdict = "OK" if (meme_statut and memes_cles and ecart.get("ecart_moyen", 255) <= 2.0) else "ECART"
+    else:
+        verdict = "OK" if (meme_statut and memes_cles) else "ECART"
+    print("[%s] %-28s %s" % (verdict, label, json.dumps(results, ensure_ascii=False)))
+    return verdict
+
+
 def compare_tool(section, tool, settings, sample, label):
     """Compare un outil multipart. `sample` est un echantillon ou une liste."""
     samples = sample if isinstance(sample, list) else [sample]
@@ -1004,6 +1036,71 @@ def main():
     compare_tool("image", "watermark-text", {"text": "Copie", "fontSize": 40}, jpg_sample,
                  "image/watermark-text")
 
+    # Les vingt outils ajoutes au port : codes, composition, donnees, PDF.
+    photo_path = os.environ.get("SNAP_SAMPLE_PHOTO", "/tmp/snaptest/photo.jpg")
+    photo_sample = {"name": "photo.jpg", "data": open(photo_path, "rb").read(),
+                    "type": "image/jpeg"}
+    gif_sample = {"name": "sample.gif", "data": open("/tmp/snaptest/sample.gif", "rb").read(),
+                  "type": "image/gif"}
+    compare_tool("image", "compose", {"x": 10, "y": 10, "blendMode": "multiply"},
+                 [photo_sample, photo_sample], "image/compose")
+    compare_tool("image", "collage", {"templateId": "2-h-equal", "gap": 8},
+                 [photo_sample, photo_sample], "image/collage")
+    compare_tool("image", "meme-generator",
+                 {"textLayout": "top-bottom",
+                  "textBoxes": [{"id": "top", "text": "Bonjour"},
+                                {"id": "bottom", "text": "SnapOtter"}]},
+                 photo_sample, "image/meme-generator")
+    compare_tool("image", "gif-tools", {"mode": "resize", "percentage": 50}, gif_sample,
+                 "image/gif-tools resize")
+    compare_tool("image", "gif-tools", {"mode": "speed", "speedFactor": 2}, gif_sample,
+                 "image/gif-tools vitesse")
+    compare_tool("image", "gif-tools", {"mode": "reverse"}, gif_sample,
+                 "image/gif-tools inverse")
+    compare_tool("image", "gif-tools", {"mode": "extract", "extractMode": "single",
+                 "frameNumber": 0}, gif_sample, "image/gif-tools extraction")
+    compare_tool("image", "smart-crop", {"width": 200, "height": 200, "mode": "subject"},
+                 photo_sample, "image/smart-crop")
+    compare_tool("image", "smart-crop", {"mode": "trim"}, photo_sample,
+                 "image/smart-crop trim")
+    compare_tool("image", "content-aware-resize", {"width": 200}, photo_sample,
+                 "image/content-aware-resize")
+    compare_tool("image", "beautify", {"backgroundType": "solid", "backgroundColor": "#112233",
+                 "padding": 32}, photo_sample, "image/beautify")
+    compare_tool("image", "image-enhancement", {"mode": "auto", "intensity": 50}, photo_sample,
+                 "image/image-enhancement")
+    xml_sample = {"name": "data.xml",
+                  "data": b"<root><item><name>Alice</name><age>30</age></item>"
+                         b"<item><name>Bob</name><age>25</age></item></root>",
+                  "type": "application/xml"}
+    compare_tool("files", "json-xml", {"pretty": True}, xml_sample, "files/json-xml xml vers json")
+    compare_tool("files", "json-xml", {"pretty": False}, json_sample, "files/json-xml json vers xml")
+    compare_tool("files", "xml-to-csv", {}, xml_sample, "files/xml-to-csv")
+    compare_tool("files", "csv-excel", {}, csv_sample, "files/csv-excel csv vers xlsx")
+    chart_sample = {"name": "ventes.csv",
+                    "data": b"produit,ventes\nA,12\nB,7\nC,19\n",
+                    "type": "text/csv"}
+    compare_tool("files", "chart-maker", {"kind": "bar", "title": "Ventes"}, chart_sample,
+                 "files/chart-maker barres")
+    compare_tool("files", "chart-maker", {"kind": "pie"}, chart_sample,
+                 "files/chart-maker secteurs")
+    compare_tool("pdf", "redact-pdf", {"terms": ["Secret"], "caseSensitive": False}, pdf_sample,
+                 "pdf/redact-pdf")
+    compare_tool("pdf", "pdf-to-word", {}, pdf_sample, "pdf/pdf-to-word")
+    font_sample = {"name": "Anton-Regular.ttf",
+                   "data": open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                             "..", "..", "assets", "fonts",
+                                             "Anton-Regular.ttf"), "rb").read(),
+                   "type": "font/ttf"}
+    compare_tool("files", "convert-font", {"format": "woff2"}, font_sample, "pdf/convert-font")
+    compare_json_body_tool("/api/v1/tools/image/qr-generate",
+                           {"text": "SnapOtter", "size": 320},
+                           "image/qr-generate")
+    compare_json_body_tool("/api/v1/tools/image/barcode-generate",
+                           {"text": "SNAPOTTER", "type": "code128", "scale": 3},
+                           "image/barcode-generate")
+    compare_get("/api/v1/meme-templates", "meme-templates")
+    compare_get("/api/v1/pipeline/tools", "pipeline/tools")
     # Surface applicative : routes GET comparees entre l'amont et le port.
     compare_get("/api/v1/config/auth", "config/auth")
     compare_session()

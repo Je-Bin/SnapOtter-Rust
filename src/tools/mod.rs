@@ -6,11 +6,17 @@
 //! Le port Rust garde la meme decomposition : chaque outil est un gestionnaire
 //! qui recoit un contexte et rend un resultat.
 
+pub mod chart;
+pub mod codes;
+pub mod collage_templates;
 pub mod csv_ops;
 pub mod data_extra;
 pub mod doc_tools;
 pub mod files_ops;
 pub mod data_ops;
+pub mod enhance;
+pub mod gif_ops;
+pub mod html_img;
 pub mod image_analysis;
 pub mod image_extra;
 pub mod image_extra2;
@@ -19,6 +25,7 @@ pub mod image_family;
 pub mod image_filters;
 pub mod image_ops2;
 pub mod image_ops3;
+pub mod meme;
 pub mod media_extra;
 pub mod media_more;
 pub mod misc_tools;
@@ -30,11 +37,18 @@ pub mod pdf_engine;
 pub mod pdf_extra;
 pub mod pdf_extra2;
 pub mod pdf_ops;
+pub mod pipeline_tools;
 pub mod presets;
+pub mod procs;
 pub mod preview;
 pub mod image_ops;
 pub mod registry;
+pub mod py_docs;
 pub mod schema;
+pub mod smart;
+pub mod visual;
+pub mod xml;
+pub mod xlsx;
 pub mod yaml_style;
 
 use std::path::PathBuf;
@@ -47,6 +61,10 @@ use serde_json::Value;
 pub struct ToolInput {
     pub filename: String,
     pub data: Vec<u8>,
+    /// Nom du champ multipart d'origine : quelques outils amont font la
+    /// difference entre le fichier principal et une piece jointe (les
+    /// signatures de sign-pdf, par exemple).
+    pub field: String,
 }
 
 /// Contexte d'execution.
@@ -59,6 +77,9 @@ pub struct ToolContext {
     pub settings: Value,
     /// Repertoire de travail jetable du job.
     pub scratch_dir: PathBuf,
+    /// Prefixe de l'application ("/snapotter" par exemple), pour construire
+    /// les URL de telechargement comme l'amont.
+    pub base_path: String,
     /// Rapporte la progression (pourcentage, etape optionnelle).
     pub report: Box<dyn Fn(u8, Option<&str>) + Send + Sync>,
 }
@@ -82,6 +103,13 @@ pub enum ToolOutcome {
     File(ToolOutput),
     /// Une reponse JSON renvoyee telle quelle (mode, result).
     Json(serde_json::Value),
+    /// Une reponse JSON et un fichier produit : quelques routes amont
+    /// repondent un JSON (liste de codes-barres lus, par exemple) tout en
+    /// exposant une URL de telechargement.
+    JsonWithFile {
+        payload: serde_json::Value,
+        file: ToolOutput,
+    },
 }
 
 /// Fichier produit par un outil.
@@ -177,6 +205,18 @@ impl ToolError {
             details: None,
         }
     }
+    /// Entree correcte mais non convertible, avec un code applicatif
+    /// (NO_TEXT_LAYER, ...) : l'amont repond 422 avec ce code.
+    pub fn unprocessable_with_code(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            kind: ToolErrorKind::Unprocessable,
+            message: message.into(),
+            path: None,
+            code: Some(code.to_string()),
+            details: None,
+        }
+    }
+
     /// Entree correcte mais non convertible : l'amont repond 422 avec la
     /// cause technique dans `details`.
     pub fn unprocessable(message: impl Into<String>, details: impl Into<String>) -> Self {
@@ -384,6 +424,31 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "video-color" => Some(Arc::new(media_ops3::VideoColor)),
         "waveform-image" => Some(Arc::new(media_ops3::WaveformImage)),
         "ringtone-maker" => Some(Arc::new(media_ops3::RingtoneMaker)),
+        // Outils PDF et polices (moteurs Python).
+        "redact-pdf" => Some(Arc::new(py_docs::RedactPdf)),
+        "sign-pdf" => Some(Arc::new(py_docs::SignPdf)),
+        "pdf-to-word" => Some(Arc::new(py_docs::PdfToWord)),
+        "convert-font" => Some(Arc::new(py_docs::ConvertFont)),
+        // Donnees : JSON/XML, XML/CSV, CSV/Excel.
+        "json-xml" => Some(Arc::new(xml::JsonXml)),
+        "xml-to-csv" => Some(Arc::new(xml::XmlToCsv)),
+        "csv-excel" => Some(Arc::new(xlsx::CsvExcel)),
+        // Recadrage, amelioration, mise en page et capture d'ecran.
+        "smart-crop" => Some(Arc::new(smart::SmartCrop)),
+        "content-aware-resize" => Some(Arc::new(smart::ContentAwareResize)),
+        "image-enhancement" => Some(Arc::new(enhance::ImageEnhancement)),
+        "beautify" => Some(Arc::new(enhance::Beautify)),
+        "html-to-image" => Some(Arc::new(html_img::HtmlToImage)),
+        // Composition d'images, memes, GIF et graphiques.
+        "compose" => Some(Arc::new(visual::Compose)),
+        "collage" => Some(Arc::new(visual::Collage)),
+        "meme-generator" => Some(Arc::new(meme::MemeGenerator)),
+        "gif-tools" => Some(Arc::new(gif_ops::GifTools)),
+        "chart-maker" => Some(Arc::new(chart::ChartMaker)),
+        // Codes QR et codes-barres.
+        "qr-generate" => Some(Arc::new(codes::QrGenerate)),
+        "barcode-generate" => Some(Arc::new(codes::BarcodeGenerate)),
+        "barcode-read" => Some(Arc::new(codes::BarcodeRead)),
         "create-zip" => Some(Arc::new(files_ops::CreateZip)),
         "extract-zip" => Some(Arc::new(files_ops::ExtractZip)),
         "merge-text" => Some(Arc::new(files_ops::MergeText)),

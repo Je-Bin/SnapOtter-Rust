@@ -71,6 +71,21 @@ impl Field {
         }
     }
 
+    /// Champ numerique avec bornes, facultatif.
+    pub fn number_bounded_optional(name: &'static str, min: f64, max: f64) -> Self {
+        Self {
+            name,
+            kind: FieldKind::Number {
+                min: Some(min),
+                max: Some(max),
+                integer: false,
+                positive: false,
+                default: None,
+            },
+            required: false,
+        }
+    }
+
     /// Champ numerique avec bornes et valeur par defaut.
     ///
     /// Comme `z.number().min(..).max(..).default(..)` en amont : le champ

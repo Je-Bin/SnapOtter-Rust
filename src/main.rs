@@ -5,6 +5,7 @@
 //! vit dans le processus, et les outils appellent les memes binaires systeme.
 
 mod api;
+mod app_surface2;
 mod app_surface;
 mod auth;
 mod config;

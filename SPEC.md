@@ -299,6 +299,62 @@ reduction de bruit mediane), `strip-metadata`, `info`, `color-palette`,
 Trois outils de l'amont renvoient le fichier **directement**, sans job
 (`split`, `favicon`, `bulk-rename`) : le port les sert de la meme facon.
 
+### Les vingt derniers outils : moteurs systemes et Python
+
+L'amont s'appuie sur des bibliotheques JavaScript (sharp, fast-xml-parser,
+papaparse, exceljs, bwip-js, qrcode, zxing-wasm) et sur des binaires (caire,
+Chromium). Le port reprend les memes moteurs sous une forme appelable :
+ceux qui existent en binaire systeme sont installes dans l'image, ceux qui
+sont des bibliotheques Python sont embarques dans un environnement
+dedie (/opt/venv), et les bibliotheques JavaScript pures sont reecrites en
+Rust quand l'algorithme est simple (analyseur XML, ecriture XLSX).
+
+| Outil | Moteur amont | Moteur du port |
+|-------|---------------|-----------------|
+| qr-generate | npm `qrcode` | `qrencode` (binaire) |
+| barcode-generate | npm `bwip-js` | `zint` (binaire) |
+| barcode-read | `zxing-wasm` (ZXing C++) | `zxing-cpp` (ZXing C++, meme moteur) |
+| compose | sharp (libvips) | crate `image`, melange implemente en Rust |
+| collage | sharp (libvips) | crate `image`, 23 modeles transcrits de l'amont |
+| meme-generator | sharp + SVG | ImageMagick (mesure du texte, dessin, contour) |
+| gif-tools | sharp (libvips) | crate `image` + crate `gif` |
+| smart-crop | sharp (`position: attention/entropy`) | `vips` (le meme moteur libvips) |
+| content-aware-resize | binaire Go `caire` | `caire` 1.6.1 (le meme binaire) |
+| image-enhancement | sharp (CLAHE, normalise, gamma...) | ImageMagick (memes reglages, chainage approchant) |
+| beautify | sharp + SVG | crate `image` + ImageMagick |
+| html-to-image | Playwright + Chromium | Playwright + Chromium (meme navigateur) |
+| json-xml | `fast-xml-parser` | analyseur XML ecrit a la main |
+| xml-to-csv | `fast-xml-parser` + `papaparse` | analyseur maison + crate `csv` |
+| csv-excel | `exceljs` + `papaparse` | ecriture XLSX minimale (crate `zip`) |
+| chart-maker | SVG ecrit a la main + sharp (librsvg) | SVG identique + ImageMagick (librsvg) |
+| redact-pdf | PyMuPDF | PyMuPDF (scripts Python embarques) |
+| sign-pdf | PyMuPDF | PyMuPDF (scripts Python embarques) |
+| pdf-to-word | `pdf2docx` | `pdf2docx` (meme bibliotheque) |
+| convert-font | `fontTools` | `fontTools` (meme bibliotheque) |
+
+Les scripts Python appeles par le serveur sont dans `scripts/py/` : ils
+lisent un objet JSON sur l'entree standard et renvoient le meme contrat
+JSON que l'amont (PyMuPDF pour le caviardage et les signatures, pdf2docx
+pour le PDF vers Word, fontTools pour les polices, zxing-cpp pour la lecture
+des codes-barres, Playwright pour les captures d'ecran).
+
+### Ecarts de rendu connus sur ces outils
+
+- **QR** : la matrice vient de `qrencode` et non de la bibliotheque npm ; le
+  contenu encode est identique, le module choisi peut differer.
+- **Codes-barres** : `zint` dessine les barres, `bwip-js` aussi, mais les
+  dimensions et la police de la legende diffèrent ; la lecture (ZXing)
+  donne le meme texte.
+- **image-enhancement** : la chaine de corrections est equivalente dans son
+  ordre et ses reglages, mais l'implementation des filtres (CLAHE, etalonnage)
+  differe de celle de libvips : le resultat est proche, pas identique.
+- **meme-generator** : l'amont convertit le texte en contours SVG ; le port
+  mesure le texte avec ImageMagick et dessine chaque ligne avec la meme
+  police : la mise en page est la meme, le rendu des lettres peut varier.
+- **beautify** : les cadres d'appareils (iPhone, MacBook, iPad) ne sont pas
+  embarques ; les fonds, marges, ombres, angles arrondis, filigranes et
+  presets sociaux le sont.
+
 ## 5. Strategie de verification
 
 1. **Parite du catalogue** : les 320 entrees du registre Rust doivent

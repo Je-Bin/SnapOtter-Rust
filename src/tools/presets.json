@@ -1448,6 +1448,151 @@
         ".ttf",
         ".otf"
       ]
+    },
+    {
+      "id": "compress-image-to-20kb",
+      "from": "Image",
+      "to": "Compressed",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 20
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp"
+      ]
+    },
+    {
+      "id": "compress-image-to-50kb",
+      "from": "Image",
+      "to": "Compressed",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 50
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp"
+      ]
+    },
+    {
+      "id": "compress-image-to-100kb",
+      "from": "Image",
+      "to": "Compressed",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 100
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp"
+      ]
+    },
+    {
+      "id": "compress-image-to-200kb",
+      "from": "Image",
+      "to": "Compressed",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 200
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp"
+      ]
+    },
+    {
+      "id": "compress-image-to-500kb",
+      "from": "Image",
+      "to": "Compressed",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 500
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-100kb",
+      "from": "PDF",
+      "to": "Compressed",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 100
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-200kb",
+      "from": "PDF",
+      "to": "Compressed",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 200
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-500kb",
+      "from": "PDF",
+      "to": "Compressed",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 500
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-1mb",
+      "from": "PDF",
+      "to": "Compressed",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 1024
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-2mb",
+      "from": "PDF",
+      "to": "Compressed",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 2048
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
     }
   ],
   "compressPresets": [

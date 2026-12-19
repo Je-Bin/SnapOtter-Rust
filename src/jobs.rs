@@ -267,6 +267,7 @@ async fn execute_job(
         inputs,
         settings,
         scratch_dir,
+        base_path: String::new(),
         report: Box::new(|_percent, _stage| {}),
     };
 
@@ -320,6 +321,22 @@ async fn execute_job(
                 Some(started.elapsed().as_millis() as i64),
             );
         }
+        Ok(tools::ToolOutcome::JsonWithFile { payload, file }) => {
+            // Le fichier est stocke, la reponse est le JSON de l'outil.
+            let _stored = runner
+                .storage
+                .write_job_output(job_id, &file.filename, &file.data)
+                .map_err(|e| ToolError::failed(e.to_string()))?;
+            let _ = finish_job(
+                &runner.db,
+                job_id,
+                STATUS_COMPLETED,
+                Some(&payload),
+                None,
+                Some(file.data.len() as i64),
+                Some(started.elapsed().as_millis() as i64),
+            );
+        }
         Err(err) => {
             let status = match err.kind {
                 ToolErrorKind::InvalidInput => STATUS_FAILED,
@@ -365,7 +382,8 @@ fn load_inputs(runner: &JobRunner, job_id: &str) -> Vec<crate::tools::ToolInput>
             let filename = item.get("filename")?.as_str()?.to_string();
             let path = item.get("path")?.as_str()?.to_string();
             let data = std::fs::read(&path).ok()?;
-            Some(crate::tools::ToolInput { filename, data })
+            let field = filename.clone();
+            Some(crate::tools::ToolInput { filename, data, field })
         })
         .collect()
 }

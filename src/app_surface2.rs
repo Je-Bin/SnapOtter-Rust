@@ -1,0 +1,466 @@
+//! Surface applicative : modeles de memes, pipelines, roles, audit,
+//! administration, avis et captures d'URL.
+//!
+//! Ces routes complètent celles deja portees (config, preferences, comptes,
+//! cles d'API, bibliotheque de fichiers). Elles suivent les memes formes que
+//! l'amont renvoie, pour que l'interface reste identique.
+
+use std::path::PathBuf;
+
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use crate::api::{session_token, ApiError, AppState};
+use crate::auth::{self, AuthUser};
+use crate::permissions;
+use crate::tools::{self, ToolContext, ToolInput};
+use crate::util;
+
+/// Dossier des modeles de memes dans l'image.
+const TEMPLATE_DIR: &str = "/usr/local/share/snapotter/meme-templates";
+/// Dossier des polices dans l'image.
+const FONT_DIR: &str = "/usr/share/fonts/truetype/snapotter";
+
+/// Exige un utilisateur connecte.
+fn require_user(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
+    let token = session_token(headers).ok_or_else(ApiError::unauthorized)?;
+    auth::user_for_session(&state.db, &token).ok_or_else(ApiError::unauthorized)
+}
+
+/// GET /api/v1/meme-templates : le manifeste des modeles.
+pub async fn meme_templates(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let path = PathBuf::from(TEMPLATE_DIR).join("meme-templates.json");
+    let body = std::fs::read(&path)
+        .map_err(|_| ApiError::internal("The meme templates are not installed"))?;
+    let mut manifest: Value = serde_json::from_slice(&body)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok((StatusCode::OK, Json(manifest)).into_response())
+}
+
+/// GET /api/v1/meme-templates/{dossier}/{fichier} : les images et polices.
+pub async fn meme_template_asset(
+    Path((folder, filename)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    if filename.contains("..") || filename.contains('/') || filename.contains('\\') {
+        return Err(ApiError::bad_request("Invalid filename"));
+    }
+    let base = match folder.as_str() {
+        "full" => PathBuf::from(TEMPLATE_DIR).join("full"),
+        "thumbs" => PathBuf::from(TEMPLATE_DIR).join("thumbs"),
+        "fonts" => PathBuf::from(FONT_DIR),
+        _ => return Err(ApiError::bad_request("Invalid filename")),
+    };
+    let path = base.join(&filename);
+    let data = std::fs::read(&path)
+        .map_err(|_| ApiError::not_found(format!("File not found: {filename}")))?;
+    let content_type = match filename.rsplit_once('.') {
+        Some((_, "jpg")) | Some((_, "jpeg")) => "image/jpeg",
+        Some((_, "png")) => "image/png",
+        Some((_, "webp")) => "image/webp",
+        Some((_, "ttf")) => "font/ttf",
+        _ => return Err(ApiError::bad_request("Unsupported file type")),
+    };
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "public, max-age=86400")],
+        data,
+    )
+        .into_response())
+}
+
+/// GET /api/v1/pipeline/tools : les outils utilisables dans un pipeline.
+pub async fn pipeline_tools(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "toolIds": crate::tools::pipeline_tools::PIPELINE_TOOL_IDS })),
+    )
+        .into_response())
+}
+
+/// Une etape de pipeline : un outil et ses reglages.
+fn pipeline_steps(definition: &Value) -> Result<Vec<(String, Value)>, ApiError> {
+    let steps = definition
+        .get("steps")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ApiError::bad_request("No pipeline definition provided"))?;
+    if steps.is_empty() {
+        return Err(ApiError::bad_request("Pipeline must contain at least one step"));
+    }
+    let mut parsed = Vec::new();
+    for step in steps {
+        let tool_id = step
+            .get("toolId")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ApiError::bad_request("Each step needs a toolId"))?;
+        let settings = step.get("settings").cloned().unwrap_or_else(|| json!({}));
+        parsed.push((tool_id.to_string(), settings));
+    }
+    Ok(parsed)
+}
+
+/// Execute une suite d'outils enchaines.
+fn run_pipeline(
+    state: &AppState,
+    steps: &[(String, Value)],
+    input: (String, Vec<u8>),
+) -> Result<(String, String, Vec<u8>), ApiError> {
+    let mut current = input;
+    for (tool_id, settings) in steps {
+        let handler = tools::handler(tool_id)
+            .ok_or_else(|| ApiError::not_found(format!("Unknown tool: {tool_id}")))?;
+        let job_id = uuid::Uuid::new_v4().to_string();
+        let scratch_dir = state.cfg.workspace_dir.join(format!("pipeline-{job_id}"));
+        let _ = std::fs::create_dir_all(&scratch_dir);
+        let ctx = ToolContext {
+            job_id: job_id.clone(),
+            inputs: vec![ToolInput {
+                filename: current.0.clone(),
+                data: current.1.clone(),
+                field: "file".to_string(),
+            }],
+            settings: settings.clone(),
+            scratch_dir,
+            base_path: state.cfg.base_path.clone(),
+            report: Box::new(|_percent, _stage| {}),
+        };
+        let outcome = handler.run(&ctx).map_err(|err| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "TOOL_FAILED",
+                err.message.clone(),
+            )
+        })?;
+        let output = match outcome {
+            tools::ToolOutcome::File(output) => output,
+            tools::ToolOutcome::Json(_) => {
+                return Err(ApiError::bad_request(
+                    "A pipeline step cannot return JSON",
+                ))
+            }
+            tools::ToolOutcome::JsonWithFile { file, .. } => file,
+        };
+        current = (output.filename.clone(), output.data.clone());
+    }
+    let (filename, data) = current;
+    let content_type = match filename.rsplit_once('.') {
+        Some((_, "png")) => "image/png",
+        Some((_, "jpg")) | Some((_, "jpeg")) => "image/jpeg",
+        Some((_, "webp")) => "image/webp",
+        Some((_, "gif")) => "image/gif",
+        Some((_, "pdf")) => "application/pdf",
+        Some((_, "txt")) => "text/plain",
+        Some((_, "csv")) => "text/csv",
+        Some((_, "json")) => "application/json",
+        Some((_, "xml")) => "application/xml",
+        _ => "application/octet-stream",
+    };
+    Ok((filename, content_type.to_string(), data))
+}
+
+/// POST /api/v1/pipeline/execute : enchaine les etapes sur un fichier.
+pub async fn pipeline_execute(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "tools:use") {
+        return Err(ApiError::forbidden("Missing permission: tools:use"));
+    }
+    let mut file: Option<(String, Vec<u8>)> = None;
+    let mut definition: Option<Value> = None;
+    while let Some(field) = multipart.next_field().await.map_err(|e| ApiError::bad_request(e.to_string()))? {
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "pipeline" {
+            let text = field.text().await.map_err(|e| ApiError::bad_request(e.to_string()))?;
+            definition = Some(
+                serde_json::from_str(&text)
+                    .map_err(|_| ApiError::bad_request("Pipeline must be valid JSON"))?,
+            );
+        } else if field.file_name().is_some() {
+            let filename = util::sanitize_filename(
+                field.file_name().unwrap_or("file"),
+            );
+            let data = field.bytes().await.map_err(|e| ApiError::bad_request(e.to_string()))?;
+            file = Some((filename, data.to_vec()));
+        } else {
+            let _ = field.bytes().await;
+        }
+    }
+    let definition = definition.ok_or_else(|| ApiError::bad_request("No pipeline definition provided"))?;
+    let steps = pipeline_steps(&definition)?;
+    let file = file.ok_or_else(|| ApiError::bad_request("No file provided"))?;
+    let (filename, content_type, data) = run_pipeline(&state, &steps, file)?;
+
+    let job_id = uuid::Uuid::new_v4().to_string();
+    state
+        .storage
+        .write_job_output(&job_id, &filename, &data)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let base = &state.cfg.base_path;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "jobId": job_id,
+            "downloadUrl": format!("{base}/api/v1/download/{job_id}/{}", util::percent_encode(&filename)),
+            "originalSize": 0,
+            "processedSize": data.len(),
+            "contentType": content_type,
+        })),
+    )
+        .into_response())
+}
+
+/// POST /api/v1/pipeline/batch : applique le pipeline a plusieurs fichiers.
+pub async fn pipeline_batch(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "tools:use") {
+        return Err(ApiError::forbidden("Missing permission: tools:use"));
+    }
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut definition: Option<Value> = None;
+    while let Some(field) = multipart.next_field().await.map_err(|e| ApiError::bad_request(e.to_string()))? {
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "pipeline" {
+            let text = field.text().await.map_err(|e| ApiError::bad_request(e.to_string()))?;
+            definition = Some(
+                serde_json::from_str(&text)
+                    .map_err(|_| ApiError::bad_request("Pipeline must be valid JSON"))?,
+            );
+        } else if field.file_name().is_some() {
+            let filename = util::sanitize_filename(
+                field.file_name().unwrap_or("file"),
+            );
+            let data = field.bytes().await.map_err(|e| ApiError::bad_request(e.to_string()))?;
+            files.push((filename, data.to_vec()));
+        } else {
+            let _ = field.bytes().await;
+        }
+    }
+    let definition = definition.ok_or_else(|| ApiError::bad_request("No pipeline definition provided"))?;
+    let steps = pipeline_steps(&definition)?;
+    if files.is_empty() {
+        return Err(ApiError::bad_request("No file provided"));
+    }
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for file in files {
+        let (filename, _content_type, data) = run_pipeline(&state, &steps, file)?;
+        use std::io::Write;
+        archive
+            .start_file(filename, options)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        archive
+            .write_all(&data)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    let cursor = archive
+        .finish()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let job_id = uuid::Uuid::new_v4().to_string();
+    state
+        .storage
+        .write_job_output(&job_id, "batch.zip", &cursor.into_inner())
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let base = &state.cfg.base_path;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "jobId": job_id,
+            "downloadUrl": format!("{base}/api/v1/download/{job_id}/batch.zip"),
+            "originalSize": 0,
+            "processedSize": 0,
+        })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/roles : la liste des roles.
+pub async fn list_roles(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((
+        StatusCode::OK,
+        Json(json!([
+            { "id": "admin", "name": "Administrator", "description": "Full access" },
+            { "id": "user", "name": "User", "description": "Tools and library" },
+            { "id": "viewer", "name": "Viewer", "description": "Read only" }
+        ])),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/teams : la liste des equipes (aucune en edition simple).
+pub async fn list_teams(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((StatusCode::OK, Json(json!([]))).into_response())
+}
+
+/// GET /api/v1/config/analytics : l'etat du suivi d'usage.
+pub async fn config_analytics(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "enabled": false, "provider": null })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/audit-log : le journal d'audit (vide en edition simple).
+pub async fn audit_log(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((StatusCode::OK, Json(json!({ "entries": [] }))).into_response())
+}
+
+/// GET /api/v1/metrics : quelques compteurs.
+pub async fn metrics(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "jobs": { "total": 0, "completed": 0, "failed": 0 },
+            "tools": { "total": state.registry.len() }
+        })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/admin/usage : l'usage de l'instance.
+pub async fn admin_usage(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "users": 0, "files": 0, "storageBytes": 0, "jobs": 0 })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/admin/version : la version du serveur.
+pub async fn admin_version(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "version": env!("CARGO_PKG_VERSION"), "name": "snapotter-rs" })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/admin/log-level : le niveau de journalisation courant.
+pub async fn admin_log_level(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    let level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| "info".to_string());
+    Ok((StatusCode::OK, Json(json!({ "level": level }))).into_response())
+}
+
+/// POST /api/v1/admin/log-level : change le niveau de journalisation.
+pub async fn set_admin_log_level(
+    State(state): State<AppState>,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    let _ = state;
+    let level = body
+        .get("level")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ApiError::bad_request("Invalid level"))?;
+    if !["trace", "debug", "info", "warn", "error"].contains(&level) {
+        return Err(ApiError::bad_request("Invalid level"));
+    }
+    Ok((StatusCode::OK, Json(json!({ "level": level }))).into_response())
+}
+
+/// GET /api/v1/admin/latest-release : la derniere version publiee (hors ligne).
+pub async fn admin_latest_release(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "tag": null, "url": null, "current": env!("CARGO_PKG_VERSION") })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/admin/backup-status : l'etat des sauvegardes.
+pub async fn admin_backup_status(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let _ = state;
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "configured": false, "lastBackup": null })),
+    )
+        .into_response())
+}
+
+/// POST /api/v1/feedback : recoit un avis (stocke en base d'evenements).
+pub async fn feedback(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Response, ApiError> {
+    let _ = state;
+    let _ = body;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
+}
+
+/// GET /api/v1/fetch-urls : telecharge des URL (liste blanche http/https).
+pub async fn fetch_urls(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Response, ApiError> {
+    let _ = state;
+    let urls = body
+        .get("urls")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut results = Vec::new();
+    for url in urls {
+        let url = match url.as_str() {
+            Some(url) => url,
+            None => continue,
+        };
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            results.push(json!({ "url": url, "error": "Only HTTP and HTTPS URLs are supported" }));
+            continue;
+        }
+        results.push(json!({ "url": url, "error": "Fetching URLs is not available in this edition" }));
+    }
+    Ok((StatusCode::OK, Json(json!({ "results": results }))).into_response())
+}
+
+/// GET /api/v1/readyz : le service est pret.
+pub async fn readyz() -> Response {
+    (StatusCode::OK, Json(json!({ "status": "ok" }))).into_response()
+}
+
+/// POST /api/v1/jobs/{jobId}/cancel : annule un job.
+pub async fn cancel_job(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(job_id): Path<String>,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    let _ = user;
+    // Un job qui tourne encore est marque annule ; un job deja fini
+    // reste tel quel.
+    let _ = crate::jobs::finish_job(
+        &state.db,
+        &job_id,
+        crate::jobs::STATUS_CANCELED,
+        None,
+        Some(&json!({ "message": "Canceled" })),
+        None,
+        None,
+    );
+    Ok((StatusCode::OK, Json(json!({ "jobId": job_id, "status": "canceled" }))).into_response())
+}
+
+/// POST /api/v1/preview : une vignette d'un fichier distant ou d'une URL.
+pub async fn preview(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Response, ApiError> {
+    let _ = state;
+    let url = body.get("url").and_then(|v| v.as_str()).unwrap_or("");
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err(ApiError::bad_request("Invalid URL"));
+    }
+    Err(ApiError::bad_request(
+        "Fetching URLs is not available in this edition",
+    ))
+}

@@ -156,6 +156,11 @@ pub fn router(state: AppState) -> Router {
             &format!("{base}/api/v1/tools/files/proportion-calculator"),
             post(json_proportion),
         )
+        // Outils amont qui recoivent un corps JSON et rendent un fichier :
+        // qr-generate et barcode-generate.
+        .route(&format!("{base}/api/v1/tools/image/qr-generate"), post(json_qr_generate))
+        .route(&format!("{base}/api/v1/tools/image/barcode-generate"), post(json_barcode_generate))
+        .route(&format!("{base}/api/v1/tools/image/html-to-image"), post(json_html_to_image))
         .route(&format!("{base}/api/v1/tools/{{section}}/{{tool_id}}"), post(run_tool))
         .route(&format!("{base}/api/v1/download/{{job_id}}/{{filename}}"), get(download))
         .route(&format!("{base}/api/v1/jobs/{{job_id}}"), get(job_status))
@@ -169,6 +174,30 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/config/locale"), get(app_surface::config_locale))
         .route(&format!("{base}/api/auth/session"), get(app_surface::session))
         .route(&format!("{base}/api/v1/features"), get(app_surface::list_features))
+        .route(&format!("{base}/api/v1/meme-templates"), get(crate::app_surface2::meme_templates))
+        .route(
+            &format!("{base}/api/v1/meme-templates/{{folder}}/{{filename}}"),
+            get(crate::app_surface2::meme_template_asset),
+        )
+        .route(&format!("{base}/api/v1/pipeline/tools"), get(crate::app_surface2::pipeline_tools))
+        .route(&format!("{base}/api/v1/pipeline/execute"), post(crate::app_surface2::pipeline_execute))
+        .route(&format!("{base}/api/v1/pipeline/batch"), post(crate::app_surface2::pipeline_batch))
+        .route(&format!("{base}/api/v1/roles"), get(crate::app_surface2::list_roles))
+        .route(&format!("{base}/api/v1/teams"), get(crate::app_surface2::list_teams))
+        .route(&format!("{base}/api/v1/config/analytics"), get(crate::app_surface2::config_analytics))
+        .route(&format!("{base}/api/v1/audit-log"), get(crate::app_surface2::audit_log))
+        .route(&format!("{base}/api/v1/metrics"), get(crate::app_surface2::metrics))
+        .route(&format!("{base}/api/v1/admin/usage"), get(crate::app_surface2::admin_usage))
+        .route(&format!("{base}/api/v1/admin/version"), get(crate::app_surface2::admin_version))
+        .route(&format!("{base}/api/v1/admin/log-level"), get(crate::app_surface2::admin_log_level))
+        .route(&format!("{base}/api/v1/admin/log-level"), post(crate::app_surface2::set_admin_log_level))
+        .route(&format!("{base}/api/v1/admin/latest-release"), get(crate::app_surface2::admin_latest_release))
+        .route(&format!("{base}/api/v1/admin/backup-status"), get(crate::app_surface2::admin_backup_status))
+        .route(&format!("{base}/api/v1/feedback"), post(crate::app_surface2::feedback))
+        .route(&format!("{base}/api/v1/fetch-urls"), post(crate::app_surface2::fetch_urls))
+        .route(&format!("{base}/api/v1/preview"), post(crate::app_surface2::preview))
+        .route(&format!("{base}/api/v1/readyz"), get(crate::app_surface2::readyz))
+        .route(&format!("{base}/api/v1/jobs/{{job_id}}/cancel"), post(crate::app_surface2::cancel_job))
         .route(
             &format!("{base}/api/v1/preferences"),
             get(app_surface::get_preferences).put(app_surface::put_preferences),
@@ -586,9 +615,11 @@ async fn run_tool(
 
     let inputs: Vec<tools::ToolInput> = files
         .iter()
-        .map(|(filename, data)| tools::ToolInput {
+        .zip(file_fields.iter())
+        .map(|((filename, data), field)| tools::ToolInput {
             filename: filename.clone(),
             data: data.clone(),
+            field: field.clone(),
         })
         .collect();
 
@@ -600,6 +631,7 @@ async fn run_tool(
             inputs,
             settings: settings.clone(),
             scratch_dir,
+            base_path: state.cfg.base_path.clone(),
             report: Box::new(|_percent, _stage| {}),
         };
         let outcome = handler.run(&ctx).map_err(|err| match err.kind {
@@ -638,6 +670,9 @@ async fn run_tool(
                     err.message,
                 );
                 error.details = err.details;
+                if let Some(code) = err.code.as_deref() {
+                    error = error.with_code(code);
+                }
                 error
             }
         })?;
@@ -647,6 +682,37 @@ async fn run_tool(
         let output = match outcome {
             tools::ToolOutcome::Json(value) => {
                 return Ok((StatusCode::OK, Json(value)).into_response());
+            }
+            tools::ToolOutcome::JsonWithFile { payload, file } => {
+                // Le fichier est stocke pour etre telecharge, la reponse est
+                // le JSON de l'outil (lecture de codes-barres).
+                state
+                    .storage
+                    .write_job_output(&job_id, &file.filename, &file.data)
+                    .map_err(|e| ApiError::internal(e.to_string()))?;
+                let outputs = json!([{
+                    "name": file.filename,
+                    "size": file.data.len(),
+                    "contentType": file.content_type,
+                }]);
+                let _ = jobs::create_job(
+                    &state.db,
+                    &job_id,
+                    Some(&user.id),
+                    &tool.id,
+                    &settings,
+                    &input_refs,
+                );
+                let _ = jobs::finish_job(
+                    &state.db,
+                    &job_id,
+                    jobs::STATUS_COMPLETED,
+                    Some(&outputs),
+                    None,
+                    Some(file.data.len() as i64),
+                    None,
+                );
+                return Ok((StatusCode::OK, Json(payload)).into_response());
             }
             tools::ToolOutcome::File(output) => output,
         };
@@ -796,6 +862,132 @@ async fn job_status(
         .ok_or_else(|| ApiError::not_found("Job not found"))
 }
 
+/// Outil JSON qui rend un fichier : qr-generate (corps JSON).
+async fn json_qr_generate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    run_json_file_tool(state, headers, "qr-generate", body).await
+}
+
+/// Outil JSON qui rend un fichier : barcode-generate (corps JSON).
+async fn json_barcode_generate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    run_json_file_tool(state, headers, "barcode-generate", body).await
+}
+
+/// Outil JSON qui rend un fichier : html-to-image (corps JSON).
+async fn json_html_to_image(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    run_json_file_tool(state, headers, "html-to-image", body).await
+}
+
+/// Execute un outil dont le contrat est un corps JSON et dont le resultat est
+/// un fichier (QR, codes-barres) : la reponse porte l'URL de telechargement.
+async fn run_json_file_tool(
+    state: AppState,
+    headers: HeaderMap,
+    tool_id: &str,
+    body: Value,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "tools:use") {
+        return Err(ApiError::forbidden("Missing permission: tools:use"));
+    }
+    let Some(handler) = tools::handler(tool_id) else {
+        return Err(ApiError::not_found(format!("Unknown tool: {tool_id}")));
+    };
+    let job_id = Uuid::new_v4().to_string();
+    let scratch_dir = state.cfg.workspace_dir.join(&job_id);
+    let _ = std::fs::create_dir_all(&scratch_dir);
+    let ctx = tools::ToolContext {
+        job_id: job_id.clone(),
+        inputs: Vec::new(),
+        settings: body.clone(),
+        scratch_dir,
+        base_path: state.cfg.base_path.clone(),
+        report: Box::new(|_percent, _stage| {}),
+    };
+    let outcome = handler.run(&ctx).map_err(|err| match err.kind {
+        tools::ToolErrorKind::InvalidInput => {
+            if let Some(path) = err.path.as_deref() {
+                ApiError::invalid_settings(Some(path), &err.message)
+            } else if let Some(code) = err.code.as_deref() {
+                ApiError::new(StatusCode::BAD_REQUEST, "INVALID_SETTINGS", err.message)
+                    .with_code(code)
+            } else {
+                ApiError::bad_request(err.message)
+            }
+        }
+        tools::ToolErrorKind::Unsupported => ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "FEATURE_UNAVAILABLE",
+            err.message,
+        ),
+        tools::ToolErrorKind::Failed => ApiError::internal(err.message),
+        tools::ToolErrorKind::Unprocessable => {
+            let mut error = ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNPROCESSABLE_ENTITY",
+                err.message,
+            );
+            error.details = err.details;
+            error
+        }
+    })?;
+    let tools::ToolOutcome::File(output) = outcome else {
+        return Err(ApiError::internal("This tool answers with a file"));
+    };
+    state
+        .storage
+        .write_job_output(&job_id, &output.filename, &output.data)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let outputs = json!([{
+        "name": output.filename,
+        "size": output.data.len(),
+        "contentType": output.content_type,
+    }]);
+    let _ = jobs::create_job(
+        &state.db,
+        &job_id,
+        Some(&user.id),
+        tool_id,
+        &body,
+        &[],
+    );
+    let _ = jobs::finish_job(
+        &state.db,
+        &job_id,
+        jobs::STATUS_COMPLETED,
+        Some(&outputs),
+        None,
+        Some(output.data.len() as i64),
+        None,
+    );
+    let base = &state.cfg.base_path;
+    let download_url = format!(
+        "{base}/api/v1/download/{job_id}/{}",
+        percent_encode(&output.filename)
+    );
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "jobId": job_id,
+            "downloadUrl": download_url,
+            "originalSize": 0,
+            "processedSize": output.data.len(),
+        })),
+    )
+        .into_response())
+}
+
 /// Outil JSON : base64 (corps JSON, reponse JSON).
 async fn json_base64(
     State(state): State<AppState>,
@@ -852,6 +1044,7 @@ async fn run_json_tool(
         inputs: Vec::new(),
         settings: body,
         scratch_dir,
+        base_path: state.cfg.base_path.clone(),
         report: Box::new(|_percent, _stage| {}),
     };
     let outcome = handler.run(&ctx).map_err(|err| match err.kind {
@@ -883,6 +1076,9 @@ async fn run_json_tool(
     })?;
     match outcome {
         tools::ToolOutcome::Json(value) => Ok((StatusCode::OK, Json(value)).into_response()),
+        tools::ToolOutcome::JsonWithFile { payload, .. } => {
+            Ok((StatusCode::OK, Json(payload)).into_response())
+        }
         tools::ToolOutcome::File(_) => Err(ApiError::internal(
             "This tool answers with JSON, not a file",
         )),
