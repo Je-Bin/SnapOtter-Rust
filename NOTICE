@@ -23,3 +23,5 @@ Fichiers amont repris dans ce depot :
 Composants tiers conserves ou remplaces :
 - Axum, Tokio, rusqlite, serde, scrypt, sha2, hmac (MIT / Apache-2.0)
 - crate image (MIT / Apache-2.0)
+- libvips (LGPL-2.1+) et librsvg (LGPL-2.1+) : appeles par les binaires
+  `vips` et `rsvg-convert` de l image, comme sharp chez l amont

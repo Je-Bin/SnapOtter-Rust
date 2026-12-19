@@ -738,6 +738,43 @@ impl ToolHandler for Duotone {
     }
 }
 
+/// Reduit l'image au plus proche voisin, comme le fait l'amont.
+fn vips_nearest(input: &super::ToolInput, width: u32) -> Option<DynamicImage> {
+    if !super::vips::available() {
+        return None;
+    }
+    let extension = input
+        .filename
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .unwrap_or("png");
+    let png = super::vips::resize_nearest(&input.data, extension, Some(width), None).ok()?;
+    super::image_ops2::decode(&png).ok()
+}
+
+/// Reduit l'image puis la floute comme le fait l'amont (sharp + libvips).
+fn vips_lqip(input: &super::ToolInput, width: u32, sigma: f64) -> Option<DynamicImage> {
+    if !super::vips::available() {
+        return None;
+    }
+    let extension = input
+        .filename
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .unwrap_or("png");
+    let reduced = super::vips::resize_fit(
+        &input.data,
+        extension,
+        Some(width),
+        None,
+        super::vips::Fit::Inside,
+        false,
+    )
+    .ok()?;
+    let blurred = super::vips::gaussblur(&reduced, sigma).ok()?;
+    super::image_ops2::decode(&blurred).ok()
+}
+
 /// Outil lqip-placeholder : vignette de remplacement.
 pub struct LqipPlaceholder;
 
@@ -772,26 +809,34 @@ impl ToolHandler for LqipPlaceholder {
         let width = number("width") as u32;
         let height = ((image.height() as f64 * width as f64 / image.width() as f64).round() as u32).max(1);
         let mut small = image.resize_exact(width, height, image::imageops::FilterType::Lanczos3);
+        let mut out_height = height;
 
         match strategy.as_str() {
             "solid" => {
-                let pixel = small.to_rgba8().get_pixel(0, 0).0;
-                small = DynamicImage::ImageRgba8(RgbaImage::from_pixel(width, height, Rgba(pixel)));
+                // L'amont prend la couleur moyenne de l image et en fait un
+                // carre de la largeur demandee.
+                let average = image.resize_exact(1, 1, image::imageops::FilterType::Lanczos3);
+                let pixel = average.to_rgba8().get_pixel(0, 0).0;
+                small = DynamicImage::ImageRgba8(RgbaImage::from_pixel(width, width, Rgba(pixel)));
+                out_height = width;
             }
             "pixelate" => {
-                small = small.resize_exact(
-                    (width / 4).max(1),
-                    (height / 4).max(1),
-                    image::imageops::FilterType::Nearest,
-                );
-                small = small.resize_exact(width, height, image::imageops::FilterType::Nearest);
+                // L'amont reduit au plus proche voisin, sans palier.
+                small = vips_nearest(&input, width)
+                    .unwrap_or_else(|| {
+                        small.resize_exact(width, height, image::imageops::FilterType::Nearest)
+                    });
             }
             _ => {
                 let blur = number("blur");
                 if blur > 0.0 {
-                    let rgb = small.to_rgb8();
-                    let blurred = gaussian_blur(&rgb, blur as f32);
-                    small = DynamicImage::ImageRgb8(blurred);
+                    // L'amont applique un flou gaussien de sharp (libvips) :
+                    // on passe par le meme moteur.
+                    let blurred = vips_lqip(&input, width, blur).unwrap_or_else(|| {
+                        let rgb = small.to_rgb8();
+                        DynamicImage::ImageRgb8(gaussian_blur(&rgb, blur as f32))
+                    });
+                    small = blurred;
                 }
             }
         }
@@ -825,7 +870,7 @@ impl ToolHandler for LqipPlaceholder {
         let result = serde_json::json!({
             "dataUri": data_uri,
             "width": width,
-            "height": height,
+            "height": out_height,
             "bytes": data.len(),
             "strategy": strategy,
             "html": format!("<img src=\"{data_uri}\" />"),

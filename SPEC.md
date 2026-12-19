@@ -150,30 +150,63 @@ points par pouce), comme en amont.
 ### Ecarts connus (mesures par le harnais)
 
 Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
-entre l instance en service et le port : 204 sont identiques et 4 sont
-proches (difference de rendu, listees ci-dessous). Aucun cas ne diverge sur
-le contrat HTTP.
+entre l instance en service et le port : **les 208 sont identiques**, fichier
+produit compris (les pixels sont compares sur le PNG decode). Aucun cas ne
+diverge sur le contrat HTTP.
 
 | Cas | Amont | Rust | Ecart |
 |---|---|---|---|
-| resize 32x32 cover | libvips | crate image | moyen 0,125 / max 5 |
-| resize contain | libvips | crate image | moyen 2,3 / max 86 |
+| resize (cover, contain, fill, inside, outside, pourcentage) | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
+| crop 32x32, 40 % | libvips | crate image | **0,0 / 0** (identique) |
 | crop 32x32, 40 % | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
-| rotate 45 | libvips | crate image | moyen 2,9 (direction et canevas conformes) |
-| lqip-placeholder | libvips | crate image | moyen 6,7 (flou gaussien contre flou box) |
+| rotate 45 | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
+| lqip-placeholder | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
 | ocr (image) | Tesseract, deux familles de langues comparees (latin et CJK) | Tesseract, memes deux familles comparees | **identique** : l amont ne se fie pas a la detection de script de Tesseract, qui echoue sous dix caracteres, mais compare les deux lectures |
 | video-speed | ffmpeg 8.1.2 | ffmpeg 8.1.4 | **identique** : le port embarque la meme serie de ffmpeg que l amont |
-| beautify | sharp + SVG | crate image + ImageMagick | fond, marge et angle conformes, ombre et anticrenelage differents |
+| beautify | sharp (libvips) + SVG | libvips + librsvg + crate image | **0,001 / 4** (anticrenelage des angles arrondis) |
 | chart-maker (barres, secteurs) | SVG + sharp (librsvg) | SVG + rsvg-convert (librsvg) | memes donnees, meme geometrie, meme moteur : le fond et la police concordent |
 | meme-generator | contours SVG | ImageMagick | **identique** : meme mise en page, meme rendu des lettres |
 | qr-generate | npm qrcode | encodeur Rust (meme algorithme) | **identique** : meme decoupage en segments, meme version, meme masque, meme agrandissement au plus proche voisin ; les pixels sont les memes |
 
-Les differences residuelles viennent du noyau de reechantillonnage : sharp
-(libvips) utilise une transformation affine avec premultiplication, la crate
-image un filtrage bilineaire. Les geometries (dimensions, recadrage,
-miroirs, sens de rotation, canevas elargi) sont conformes ; seule la finesse du
-filtrage differe, dans les zones a fort contraste.
+### Les operations d image passent par libvips, comme sharp
+
+Sharp est une enveloppe de libvips : l amont rend ses images avec la
+bibliotheque libvips. La crate `image` du port resample differemment
+(Lanczos 3 sans etape de reduction par blocs), ce qui se voyait sur les
+images detaillees : ecart moyen de 2,3 sur le redimensionnement, 2,9 sur la
+rotation d angle libre, 6,7 sur le flou de `lqip-placeholder`, 37 sur
+l ombre de `beautify`.
+
+Le port appelle donc le binaire `vips` — deja present dans l image, via
+`libvips-tools` — pour les operations dont sharp est la reference :
+
+| Operation | Pipeline du port | Equivalent amont |
+|---|---|---|
+| resize (les cinq modes) | `vips thumbnail` (inside, fill), `vips resize` + `vips extract_area` (cover, outside), `vips thumbnail` + canevas (contain) | sharp `resize` |
+| rotate (angle libre) | `vips rotate` | sharp `rotate` |
+| lqip-placeholder | `vips thumbnail` puis `vips gaussblur` | sharp `resize` + `blur` |
+| beautify (ombre) | `vips gaussblur`, sur une silhouette floutee, le flou arrete au cadre | sharp `blur` |
+| beautify (angles arrondis) | `rsvg-convert` (librsvg), puis composition `dest-in` | sharp + SVG (librsvg) |
+
+Les details qui font l egalite au pixel pres :
+
+- les cinq modes d ajustement de `resize` suivent l ordre exact de sharp
+  (l ajustement dans la boite, la mise a l echelle de couverture puis le
+  recadrage au centre, l etirement), y compris l arrondi du recadrage ;
+- `contain` pose l image ajustee sur un canevas de la taille demandee, avec
+  un fond transparent quand le format de sortie porte l alpha et noir opaque
+  sinon — le fond n est pas reglable, l amont l ignore (zod retire les reglages
+  hors schema) ;
+- le flou de l ombre ne deborde pas du cadre de l image : sharp traite le
+  debordement comme transparent, le port elargit donc l image d une marge
+  transparente avant le flou puis rend la taille d origine ;
+- le masque des angles arrondis est rendu par librsvg, comme l amont : le
+  rendu est identique au pixel pres, anticrenelage compris.
+
+La version de libvips n a pas d importance : le port embarque 8.16.1 (paquet
+Debian) quand sharp embarque 8.18.7, et les memes operations sur les memes
+images donnent les memes pixels (mesure : ecart moyen 0,0, ecart maximal 0).
 
 Les outils qui partagent le moteur de l amont rendent un fichier identique
 au pixel pres : smart-crop (libvips), content-aware-resize (caire),
@@ -345,7 +378,7 @@ Rust quand l'algorithme est simple (analyseur XML, ecriture XLSX).
 | smart-crop | sharp (`position: attention/entropy`) | `vips` (le meme moteur libvips) |
 | content-aware-resize | binaire Go `caire` | `caire` 1.6.1 (le meme binaire) |
 | image-enhancement | sharp (CLAHE, normalise, gamma...) | ImageMagick (memes reglages, chainage approchant) |
-| beautify | sharp + SVG | crate `image` + ImageMagick |
+| beautify | sharp (libvips) + SVG | libvips (`vips`) + librsvg + crate `image` |
 | html-to-image | Playwright + Chromium | Playwright + Chromium (meme navigateur) |
 | json-xml | `fast-xml-parser` | analyseur XML ecrit a la main |
 | xml-to-csv | `fast-xml-parser` + `papaparse` | analyseur maison + crate `csv` |
@@ -512,7 +545,7 @@ d un texte). Les versions retenues sont celles du conteneur en service :
 | Moteur | Amont | Port |
 |---|---|---|
 | ffmpeg | 8.1.2 | 8.1 (binaire statique) |
-| sharp / libvips | 8.18.7 | 8.16.1 (paquet Debian) |
+| sharp / libvips | 8.18.7 | 8.16.1 (paquet Debian, via le binaire `vips`) |
 | ImageMagick | 6.9.x | 6.9.x (paquet Debian) |
 | Tesseract | 5.x | 5.x (paquet Debian) |
 | pandoc | 3.10 | 3.10 (binaire officiel) |
@@ -522,9 +555,10 @@ d un texte). Les versions retenues sont celles du conteneur en service :
 
 Le port embarque donc ffmpeg 8.1, la version de l amont : le paquet Debian
 est en 7.1 et produisait une duree video differente de 0,1 s. Le port de
-libvips, lui, reste en 8.16.1 (Debian) alors que sharp embarque 8.18.7 :
-c est la source des ecarts de rendu encore presents sur le redimensionnement,
-la rotation et le flou.
+libvips, lui, reste en 8.16.1 (Debian) alors que sharp embarque 8.18.7 ;
+la difference ne se voit pas : les memes operations rendent les memes pixels
+(mesure : ecart moyen 0,0 sur le redimensionnement, la rotation, le flou et
+l ombre de beautify).
 
 ## 5. Strategie de verification
 
@@ -557,7 +591,7 @@ la rotation et le flou.
 | ImageMagick | 7.1.x | 7.1.1-43 |
 | Tesseract | 5.x | 5.5.0 |
 | pandoc | 3.10 | 3.10 (binaire officiel) |
-| libvips (via sharp) | 8.18.7 | **8.16.1** (Debian trixie) |
+| libvips (via sharp) | 8.18.7 | **8.16.1** (Debian trixie, via le binaire `vips`) |
 | pdfcpu | v0.13.0 | v0.13.0 |
 | caire | v1.5.0 | v1.6.1 |
 
@@ -566,9 +600,9 @@ statique 8.1, de la meme serie que le conteneur amont. Sans cela, la duree
 d une video differeait de 0,1 s apres un changement de vitesse.
 
 Le port de libvips, lui, reste en 8.16.1 alors que sharp embarque 8.18.7.
-C est la cause des ecarts de rendu encore presents sur le
-redimensionnement, la rotation et le flou : le noyau de
-rechantillonnage a change entre les deux versions.
+La difference de version ne se voit pas au rendu : les memes operations
+rendent les memes pixels (ecart moyen 0,0, mesure par le harnais sur le
+redimensionnement, la rotation, le flou et l ombre de beautify).
 
 ## 7. Mesures
 

@@ -279,8 +279,23 @@ impl ToolHandler for Rotate {
                 };
             } else {
                 let _ = alpha_format;
-                let background = [0, 0, 0, 255];
-                output = rotate_arbitrary(&output, normalized, background);
+                // L'amont tourne par sharp (libvips) : on passe par le meme
+                // moteur, pour un rendu identique.
+                let extension = input
+                    .filename
+                    .rsplit_once('.')
+                    .map(|(_, ext)| ext)
+                    .unwrap_or("png");
+                let rotated = super::vips::rotate(&input.data, extension, normalized)
+                    .ok()
+                    .and_then(|png| decode(&png).ok());
+                match rotated {
+                    Some(image) => output = image,
+                    None => {
+                        let background = [0, 0, 0, 255];
+                        output = rotate_arbitrary(&output, normalized, background);
+                    }
+                }
             }
         }
         if horizontal {

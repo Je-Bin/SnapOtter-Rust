@@ -49,6 +49,7 @@ pub mod schema;
 pub mod smart;
 pub mod subroutes;
 pub mod visual;
+pub mod vips;
 pub mod xml;
 pub mod xlsx;
 pub mod yaml_style;

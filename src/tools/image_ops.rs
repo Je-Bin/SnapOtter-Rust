@@ -240,27 +240,6 @@ fn blend(bg: [u8; 4], fg: [u8; 4]) -> [u8; 4] {
     ]
 }
 
-/// Analyse une couleur hexadecimale (#rrggbb ou #rrggbbaa).
-fn parse_hex_color(value: &str) -> Option<[u8; 4]> {
-    let hex = value.trim().trim_start_matches('#');
-    let (r, g, b, a) = match hex.len() {
-        6 => (
-            u8::from_str_radix(&hex[0..2], 16).ok()?,
-            u8::from_str_radix(&hex[2..4], 16).ok()?,
-            u8::from_str_radix(&hex[4..6], 16).ok()?,
-            255,
-        ),
-        8 => (
-            u8::from_str_radix(&hex[0..2], 16).ok()?,
-            u8::from_str_radix(&hex[2..4], 16).ok()?,
-            u8::from_str_radix(&hex[4..6], 16).ok()?,
-            u8::from_str_radix(&hex[6..8], 16).ok()?,
-        ),
-        _ => return None,
-    };
-    Some([r, g, b, a])
-}
-
 /// Decode une image en memoire.
 fn decode(data: &[u8]) -> Result<DynamicImage, ToolError> {
     ImageReader::new(Cursor::new(data))
@@ -303,19 +282,6 @@ fn format_info(format: ImageFormat) -> (&'static str, &'static str) {
     }
 }
 
-/// Extension et type MIME pour un nom de format donne par l'utilisateur.
-fn format_by_name(name: &str) -> Option<ImageFormat> {
-    match name.to_ascii_lowercase().as_str() {
-        "png" => Some(ImageFormat::Png),
-        "jpeg" | "jpg" => Some(ImageFormat::Jpeg),
-        "webp" => Some(ImageFormat::WebP),
-        "gif" => Some(ImageFormat::Gif),
-        "tiff" | "tif" => Some(ImageFormat::Tiff),
-        "bmp" => Some(ImageFormat::Bmp),
-        _ => None,
-    }
-}
-
 /// Remplace l'extension d'un nom de fichier.
 pub fn replace_extension(filename: &str, extension: &str) -> String {
     let base = filename
@@ -323,6 +289,41 @@ pub fn replace_extension(filename: &str, extension: &str) -> String {
         .map(|(stem, _)| stem.to_string())
         .unwrap_or_else(|| filename.to_string());
     format!("{base}.{extension}")
+}
+
+/// Redimensionne par libvips, comme le fait l'amont. Rend None quand le
+/// binaire vips est absent (poste de developpement hors image).
+fn vips_fit(
+    input: &ToolInput,
+    target: Target,
+    fit: &str,
+    alpha: bool,
+) -> Option<DynamicImage> {
+    if !super::vips::available() {
+        return None;
+    }
+    let mode = match fit {
+        "cover" => super::vips::Fit::Cover,
+        "fill" => super::vips::Fit::Fill,
+        "inside" => super::vips::Fit::Inside,
+        "outside" => super::vips::Fit::Outside,
+        _ => super::vips::Fit::Contain,
+    };
+    let extension = input
+        .filename
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .unwrap_or("png");
+    let png = super::vips::resize_fit(
+        &input.data,
+        extension,
+        Some(target.width),
+        Some(target.height),
+        mode,
+        alpha,
+    )
+    .ok()?;
+    decode(&png).ok()
 }
 
 /// Outil "resize" : redimensionne une image.
@@ -346,8 +347,10 @@ impl ToolHandler for Resize {
             "contain",
         )?;
         let without_enlargement = bool_setting(settings, "withoutEnlargement", false)?;
-        let background = string_setting(settings, "background")?
-            .and_then(|value| parse_hex_color(&value));
+        // L'amont ignore les reglages hors schema (zod les retire) : le fond
+        // n'est pas reglable, il vaut transparent quand le format de sortie
+        // porte l alpha, noir opaque sinon.
+        let background = None;
 
         let (src_w, src_h) = (img.width(), img.height());
         let percentage = number_setting(settings, "percentage")?;
@@ -372,24 +375,30 @@ impl ToolHandler for Resize {
             target = Target { width: src_w, height: src_h };
         }
 
+        // Le format de sortie est celui de l image d'entree, comme l'amont.
+        let format = ImageReader::new(Cursor::new(&input.data))
+            .with_guessed_format()
+            .ok()
+            .and_then(|r| r.format())
+            .unwrap_or(ImageFormat::Png);
+
         (ctx.report)(20, Some("redimensionnement"));
-        let output = apply_fit(&img, target, &fit, background);
+        // L'amont rend avec sharp, qui est une enveloppe de libvips : le
+        // meme moteur donne ici un reechantillonnage identique au pixel pres.
+        let alpha = matches!(
+            format,
+            ImageFormat::Png
+                | ImageFormat::WebP
+                | ImageFormat::Avif
+                | ImageFormat::Tiff
+                | ImageFormat::Gif
+        );
+        let output = match vips_fit(&input, target, &fit, alpha) {
+            Some(rendered) => rendered,
+            None => apply_fit(&img, target, &fit, background),
+        };
 
         (ctx.report)(80, Some("encodage"));
-        let (format, _) = match string_setting(settings, "format")?
-            .as_deref()
-            .and_then(format_by_name)
-        {
-            Some(f) => (f, ()),
-            None => (
-                ImageReader::new(Cursor::new(&input.data))
-                    .with_guessed_format()
-                    .ok()
-                    .and_then(|r| r.format())
-                    .unwrap_or(ImageFormat::Png),
-                (),
-            ),
-        };
         let data = encode(&output, format)?;
         let (extension, content_type) = format_info(format);
 
@@ -405,38 +414,3 @@ impl ToolHandler for Resize {
     }
 }
 
-/// Outil "convert" : convertit une image vers un autre format.
-pub struct Convert;
-
-impl ToolHandler for Convert {
-    fn id(&self) -> &'static str {
-        "convert"
-    }
-
-    fn run(&self, ctx: &ToolContext) -> ToolResult {
-        let input = ctx.input()?;
-        let img = decode(&input.data)?;
-        let format_name = string_setting(&ctx.settings, "format")?
-            .ok_or_else(|| ToolError::invalid("format is required"))?;
-        let format = format_by_name(&format_name)
-            .ok_or_else(|| ToolError::invalid(format!("Unsupported format: {format_name}")))?;
-
-        (ctx.report)(40, Some("conversion"));
-        let data = encode(&img, format)?;
-        let (extension, content_type) = format_info(format);
-
-        Ok(ToolOutcome::File(ToolOutput {
-            filename: replace_extension(&input.filename, extension),
-            content_type: content_type.to_string(),
-            data,
-            warnings: Vec::new(),
-            extra_files: Vec::new(),
-            result: serde_json::json!({}),
-        }))
-    }
-}
-
-/// Liste des entrees d'un outil (utilise par le harnais de parite).
-pub fn inputs_of(ctx: &ToolContext) -> &[ToolInput] {
-    &ctx.inputs
-}

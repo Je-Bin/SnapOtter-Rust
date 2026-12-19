@@ -1,6 +1,8 @@
 //! Amelioration automatique d'une image et mise en page "beautify".
 
-use image::{imageops::FilterType, DynamicImage, Rgba, RgbaImage};
+use std::io::Cursor;
+
+use image::{imageops::FilterType, DynamicImage, ImageFormat, Rgba, RgbaImage};
 use serde_json::{json, Value};
 
 use super::schema::{self, Field};
@@ -616,10 +618,80 @@ fn box_blur(image: &RgbaImage, radius: u32) -> RgbaImage {
 }
 
 /// Applique des coins arrondis.
+///
+/// L'amont rend un masque SVG (librsvg) et le compose en "dest-in" sur
+/// l'image. Le port fait de meme avec rsvg-convert : le masque est alors
+/// identique pixel par pixel, anticrenelage compris. Le repli manuel sert
+/// quand rsvg-convert est absent.
 fn round_corners(image: &mut RgbaImage, radius: u32) {
     if radius == 0 {
         return;
     }
+    if round_corners_svg(image, radius) {
+        return;
+    }
+    round_corners_manual(image, radius);
+}
+
+/// Coins arrondis : masque SVG rendu par librsvg, comme l'amont.
+fn round_corners_svg(image: &mut RgbaImage, radius: u32) -> bool {
+    let (width, height) = (image.width(), image.height());
+    let limit = (width.min(height) / 2) as f64;
+    let radius = (radius as f64).min(limit);
+    let Some(binary) = super::procs::which("rsvg-convert") else {
+        return false;
+    };
+    let dir = std::env::temp_dir().join(format!("snapotter-mask-{}", uuid::Uuid::new_v4()));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let svg_path = dir.join("mask.svg");
+    let png_path = dir.join("mask.png");
+    let svg = format!(
+        "<svg width=\"{width}\" height=\"{height}\"><rect x=\"0\" y=\"0\" width=\"{width}\" \
+         height=\"{height}\" rx=\"{radius}\" ry=\"{radius}\" fill=\"white\"/></svg>"
+    );
+    if std::fs::write(&svg_path, svg.as_bytes()).is_err() {
+        let _ = std::fs::remove_dir_all(&dir);
+        return false;
+    }
+    let rendered = std::process::Command::new(binary)
+        .arg("-o")
+        .arg(&png_path)
+        .arg(&svg_path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    let mask = std::fs::read(&png_path).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    if !rendered {
+        return false;
+    }
+    let Some(mask) = mask else {
+        return false;
+    };
+    let Ok(decoded) = super::image_ops2::decode(&mask) else {
+        return false;
+    };
+    let mask = decoded.to_rgba8();
+    if mask.width() != width || mask.height() != height {
+        return false;
+    }
+    // Composition "dest-in" : l alpha de l image est multiplie par celui du
+    // masque, la couleur ne change pas.
+    for (x, y, pixel) in image.enumerate_pixels_mut() {
+        let mask_alpha = mask.get_pixel(x, y).0[3] as u32;
+        let alpha = pixel.0[3] as u32;
+        pixel.0[3] = ((alpha * mask_alpha) / 255) as u8;
+    }
+    true
+}
+
+/// Coins arrondis sans rendu vectoriel (repli).
+fn round_corners_manual(image: &mut RgbaImage, radius: u32) {
     let (width, height) = (image.width(), image.height());
     let radius = radius.min(width / 2).min(height / 2);
     for y in 0..height {
@@ -684,6 +756,20 @@ fn gradient(width: u32, height: u32, stops: &[(Rgba<u8>, f64)], angle: f64, radi
         }
     }
     canvas
+}
+
+/// Flou gaussien par libvips, comme le fait sharp. Rend None quand le
+/// binaire vips est absent.
+fn gauss_blur_vips(image: &RgbaImage, sigma: f64) -> Option<RgbaImage> {
+    if !super::vips::available() {
+        return None;
+    }
+    let mut png = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .ok()?;
+    let blurred = super::vips::gaussblur_padded(&png, sigma).ok()?;
+    super::image_ops2::decode(&blurred).ok().map(|decoded| decoded.to_rgba8())
 }
 
 /// Flou gaussien : trois passes de filtre box, comme le fait libvips.
@@ -829,9 +915,24 @@ impl ToolHandler for Beautify {
             ],
         };
 
+        // Geometrie de l ombre : comme l'amont, la toile qui recoit l image
+        // et son ombre est plus grande que l image, et l image est decalee
+        // pour que l ombre tombe a son decalage.
+        let spread = (shadow_blur * 2.0).ceil() as u32;
+        let offset_x = shadow_offset_x;
+        let offset_y = shadow_offset_y as i64;
+        let pad_left = (spread as i64 - offset_x).max(0) as u32;
+        let pad_right = (spread as i64 + offset_x).max(0) as u32;
+        let pad_top = (spread as i64 - offset_y).max(0) as u32;
+        let pad_bottom = (spread as i64 + offset_y).max(0) as u32;
+        let framed_width = picture.width() + pad_left + pad_right;
+        let framed_height = picture.height() + pad_top + pad_bottom;
+        let mut canvas_width = framed_width + 2 * padding;
+        let mut canvas_height = framed_height + 2 * padding;
+
         // Fond.
         let background = match background_type.as_str() {
-            "transparent" => RgbaImage::from_pixel(picture.width(), picture.height(), Rgba([0, 0, 0, 0])),
+            "transparent" => RgbaImage::from_pixel(canvas_width, canvas_height, Rgba([0, 0, 0, 0])),
             "image" => {
                 // L'image de fond arrive dans le champ "backgroundImage".
                 let mut found = None;
@@ -843,83 +944,67 @@ impl ToolHandler for Beautify {
                 match found.and_then(|data| image::load_from_memory(&data).ok()) {
                     Some(background_image) => {
                         let resized = background_image.resize(
-                            picture.width(),
-                            picture.height(),
+                            canvas_width,
+                            canvas_height,
                             FilterType::Lanczos3,
                         );
                         resized.to_rgba8()
                     }
                     None => RgbaImage::from_pixel(
-                        picture.width(),
-                        picture.height(),
+                        canvas_width,
+                        canvas_height,
                         hex_to_rgba(&background_color, 255),
                     ),
                 }
             }
             "linear-gradient" => gradient(
-                picture.width(),
-                picture.height(),
+                canvas_width,
+                canvas_height,
                 &stops,
                 angle,
                 false,
             ),
             "radial-gradient" => gradient(
-                picture.width(),
-                picture.height(),
+                canvas_width,
+                canvas_height,
                 &stops,
                 angle,
                 true,
             ),
             _ => RgbaImage::from_pixel(
-                picture.width(),
-                picture.height(),
+                canvas_width,
+                canvas_height,
                 hex_to_rgba(&background_color, 255),
             ),
         };
 
-        // Ombre : la silhouette est etendue, floutee, puis posee sous
-        // l image. La toile fait la taille de l image etendue plus deux
-        // fois la marge ; l image elle-meme est centree dessus.
-        let spread = (shadow_blur * 2.0).ceil() as u32;
-        let mut canvas_width = picture.width() + 2 * spread + 2 * padding;
-        let mut canvas_height = picture.height() + 2 * spread + 2 * padding;
+        // Ombre : comme l amont, la silhouette de l image est teintee de la
+        // couleur de l ombre, floutee sur son cadre, puis posee sous l image.
+        let mut framed = RgbaImage::new(framed_width, framed_height);
+        if shadow_opacity > 0.0 && shadow_blur > 0.0 {
+            let alpha = (shadow_opacity / 100.0 * 255.0).round().clamp(0.0, 255.0) as u8;
+            let color = hex_to_rgba(&shadow_color, alpha);
+            let mut silhouette = RgbaImage::from_pixel(picture.width(), picture.height(), color);
+            for (x, y, pixel) in picture.enumerate_pixels() {
+                // La teinte est masquee par l image (composition "dest-in"
+                // de l amont) : son alpha suit celui de l image.
+                let mask = (alpha as u32 * pixel.0[3] as u32 / 255) as u8;
+                silhouette.put_pixel(x, y, Rgba([color.0[0], color.0[1], color.0[2], mask]));
+            }
+            // Le flou de l amont s'arrete au cadre de l image : l ombre ne
+            // deborde pas de la silhouette.
+            let blurred = gauss_blur_vips(&silhouette, shadow_blur.max(0.3))
+                .unwrap_or_else(|| gauss_blur(&silhouette, shadow_blur.max(0.3)));
+            image::imageops::overlay(&mut framed, &blurred, spread as i64, spread as i64);
+        }
+        image::imageops::overlay(&mut framed, &picture, pad_left as i64, pad_top as i64);
+
+        // Toile finale : le fond a la taille de l image cadree, plus la marge.
         let mut canvas = RgbaImage::new(canvas_width, canvas_height);
         if background_type != "transparent" {
             image::imageops::overlay(&mut canvas, &background, 0, 0);
         }
-        if shadow_opacity > 0.0 && shadow_blur > 0.0 {
-            let mut silhouette = RgbaImage::from_pixel(
-                picture.width(),
-                picture.height(),
-                hex_to_rgba(&shadow_color, shadow_opacity as u8),
-            );
-            for (x, y, pixel) in picture.enumerate_pixels() {
-                if pixel.0[3] == 0 {
-                    silhouette.put_pixel(x, y, Rgba([0, 0, 0, 0]));
-                }
-            }
-            // La silhouette est etendue avant d etre floutee : le flou
-            // deborde alors de chaque cote.
-            let mut extended = RgbaImage::from_pixel(
-                picture.width() + 2 * spread,
-                picture.height() + 2 * spread,
-                Rgba([0, 0, 0, 0]),
-            );
-            image::imageops::overlay(&mut extended, &silhouette, spread as i64, spread as i64);
-            let blurred = gauss_blur(&extended, shadow_blur.max(0.3));
-            image::imageops::overlay(
-                &mut canvas,
-                &blurred,
-                padding as i64 + shadow_offset_x,
-                padding as i64 + shadow_offset_y as i64,
-            );
-        }
-        image::imageops::overlay(
-            &mut canvas,
-            &picture,
-            (padding + spread) as i64,
-            (padding + spread) as i64,
-        );
+        image::imageops::overlay(&mut canvas, &framed, padding as i64, padding as i64);
 
         // Filigrane.
         if !watermark_text.trim().is_empty() {
