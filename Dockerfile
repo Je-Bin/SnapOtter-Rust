@@ -33,7 +33,6 @@ RUN apt-get update \
         ca-certificates \
         chromium \
         curl \
-        ffmpeg \
         fonts-dejavu-core \
         fonts-liberation \
         ghostscript \
@@ -110,6 +109,19 @@ RUN curl -fsSL -o /tmp/caire.tar.gz \
     && tar -xzf /tmp/caire.tar.gz -C /tmp \
     && install -m 0755 /tmp/caire-*/caire /usr/local/bin/caire \
     && rm -rf /tmp/caire-* /tmp/caire.tar.gz
+
+
+# ffmpeg 8.1 : la version du conteneur amont (le paquet Debian est en 7.1 et
+# produit une duree video legerement differente).
+ARG FFMPEG_VERSION=8.1
+ARG FFMPEG_SHA256=4702e2d17d49c37f30fd92e3783d81ab34cdd2d9a861c59e84402b9528a9b633
+RUN curl -fsSL -o /tmp/ffmpeg.tar.xz \
+      "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n${FFMPEG_VERSION}-latest-linux64-gpl-${FFMPEG_VERSION}.tar.xz" \
+    && echo "${FFMPEG_SHA256}  /tmp/ffmpeg.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp \
+    && install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffmpeg /usr/local/bin/ffmpeg \
+    && install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffprobe /usr/local/bin/ffprobe \
+    && rm -rf /tmp/ffmpeg-n* /tmp/ffmpeg.tar.xz
 
 # pandoc 3.10, la version de l'amont : le paquet Debian est plus ancien et
 # produit un HTML different.
