@@ -33,6 +33,48 @@ use jobs::JobRunner;
 use storage::Storage;
 use tools::registry::Registry;
 
+/// Retient l en-tete Allow que l amont n envoie jamais.
+///
+/// Axum l ajoute sur les reponses du routeur, apres les couches
+/// intermediaires : seule une enveloppe posee autour du routeur peut le
+/// retirer.
+#[derive(Clone)]
+struct SansAllow<S> {
+    inner: S,
+}
+
+impl<S> tower::Service<axum::extract::Request> for SansAllow<S>
+where
+    S: tower::Service<axum::extract::Request, Response = axum::response::Response>
+        + Clone
+        + Send
+        + Sync
+        + 'static,
+    S::Future: Send + 'static,
+{
+    type Response = axum::response::Response;
+    type Error = S::Error;
+    type Future = std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Self::Response, Self::Error>> + Send>,
+    >;
+
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: axum::extract::Request) -> Self::Future {
+        let future = self.inner.call(request);
+        Box::pin(async move {
+            let mut response = future.await?;
+            response.headers_mut().remove(axum::http::header::ALLOW);
+            Ok(response)
+        })
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::from_env();
@@ -76,7 +118,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         limiter: std::sync::Arc::new(security::RateLimiter::new()),
         oidc: oidc_settings,
     };
-    let app = api::router(state);
+    let app = SansAllow { inner: api::router(state) };
 
     let addr = format!("{}:{}", cfg.host, cfg.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
@@ -88,7 +130,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     axum::serve(
         listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        axum::ServiceExt::into_make_service_with_connect_info::<std::net::SocketAddr>(app),
     )
     .await?;
     Ok(())

@@ -150,8 +150,9 @@ points par pouce), comme en amont.
 ### Ecarts connus (mesures par le harnais)
 
 Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
-entre l instance en service et le port : 201 sont identiques, 5 sont
-proches (difference de rendu) et 2 different par le moteur employe.
+entre l instance en service et le port : 204 sont identiques et 4 sont
+proches (difference de rendu, listees ci-dessous). Aucun cas ne diverge sur
+le contrat HTTP.
 
 | Cas | Amont | Rust | Ecart |
 |---|---|---|---|
