@@ -12,6 +12,7 @@ pub mod data_ops;
 pub mod image_family;
 pub mod image_filters;
 pub mod image_ops2;
+pub mod image_ops3;
 pub mod media_ops;
 pub mod media_ops2;
 pub mod media_ops3;
@@ -197,6 +198,13 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "resize" => Some(Arc::new(image_ops::Resize)),
         "convert" => Some(Arc::new(image_ops2::Convert)),
         "adjust-colors" => Some(Arc::new(image_filters::AdjustColors)),
+        "border" => Some(Arc::new(image_ops3::Border)),
+        "circle-crop" => Some(Arc::new(image_ops3::CircleCrop)),
+        "rounded-crop" => Some(Arc::new(image_ops3::RoundedCrop)),
+        "pixelate" => Some(Arc::new(image_ops3::Pixelate)),
+        "vignette" => Some(Arc::new(image_ops3::Vignette)),
+        "duotone" => Some(Arc::new(image_ops3::Duotone)),
+        "lqip-placeholder" => Some(Arc::new(image_ops3::LqipPlaceholder)),
         "optimize-for-web" => Some(Arc::new(image_filters::OptimizeForWeb)),
         "pdf-to-image" => Some(Arc::new(image_ops2::PdfToImage)),
         "svg-to-raster" => Some(Arc::new(image_ops2::SvgToRaster)),

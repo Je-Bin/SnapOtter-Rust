@@ -581,6 +581,20 @@ def main():
                  "image/adjust-colors temperature")
     compare_tool("image", "optimize-for-web", {"format": "webp", "quality": 70}, jpg_sample,
                  "image/optimize-for-web")
+
+    # Mise en forme : bordure, decoupes, effets.
+    compare_tool("image", "border", {"borderWidth": 20, "borderColor": "#ff0000",
+                 "padding": 10, "paddingColor": "#00ff00"}, jpg_sample,
+                 "image/border")
+    compare_tool("image", "border", {"borderWidth": 0, "cornerRadius": 24}, jpg_sample,
+                 "image/border coins arrondis")
+    compare_tool("image", "circle-crop", {"zoom": 1.5}, jpg_sample, "image/circle-crop")
+    compare_tool("image", "rounded-crop", {"cornerRadius": 30}, jpg_sample, "image/rounded-crop")
+    compare_tool("image", "pixelate", {"blockSize": 8}, jpg_sample, "image/pixelate")
+    compare_tool("image", "vignette", {"strength": 0.6}, jpg_sample, "image/vignette")
+    compare_tool("image", "duotone", {}, jpg_sample, "image/duotone")
+    compare_tool("image", "lqip-placeholder", {"width": 16, "format": "png"}, jpg_sample,
+                 "image/lqip-placeholder")
     return 0
 
 

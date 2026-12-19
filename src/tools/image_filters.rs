@@ -484,7 +484,7 @@ impl ToolHandler for OptimizeForWeb {
 }
 
 /// Flou gaussien separable (rayon = 3 sigma).
-fn gaussian_blur(image: &RgbImage, sigma: f32) -> RgbImage {
+pub fn gaussian_blur(image: &RgbImage, sigma: f32) -> RgbImage {
     if sigma <= 0.0 {
         return image.clone();
     }
