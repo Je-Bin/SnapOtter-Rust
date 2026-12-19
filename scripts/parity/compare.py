@@ -958,6 +958,9 @@ def main():
     compare_tool("image", "compare", {}, [jpg_sample, jpg_sample], "image/compare")
     compare_tool("image", "sprite-sheet", {"columns": 2, "padding": 4},
                  [jpg_sample, jpg_sample], "image/sprite-sheet")
+    compare_tool("image", "find-duplicates", {"threshold": 8}, [jpg_sample, jpg_sample],
+                 "image/find-duplicates")
+    compare_tool("image", "favicon", {"padding": 4, "radius": 8}, jpg_sample, "image/favicon")
     compare_tool("pdf", "ocr-pdf", {"language": "auto"}, pdf_sample, "pdf/ocr-pdf")
     compare_tool("pdf", "pdf-to-text", {}, pdf_sample, "pdf/pdf-to-text")
     compare_tool("pdf", "pdf-metadata", {"title": "Rapport", "author": "SnapOtter"},

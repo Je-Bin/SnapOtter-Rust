@@ -13,6 +13,7 @@ pub mod data_ops;
 pub mod image_analysis;
 pub mod image_extra;
 pub mod image_extra2;
+pub mod image_extra3;
 pub mod image_family;
 pub mod image_filters;
 pub mod image_ops2;
@@ -249,6 +250,9 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Doublons et favicons.
+        "find-duplicates" => Some(Arc::new(image_extra3::FindDuplicates)),
+        "favicon" => Some(Arc::new(image_extra3::Favicon)),
         // Outils image multi-fichiers.
         "compare" => Some(Arc::new(image_extra2::Compare)),
         "bulk-rename" => Some(Arc::new(image_extra2::BulkRename)),
