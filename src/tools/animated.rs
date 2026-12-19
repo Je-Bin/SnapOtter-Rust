@@ -6,6 +6,8 @@
 //! l operation a chacune, puis reecrit l animation.
 
 use std::io::Cursor;
+use std::path::PathBuf;
+use std::process::Command;
 
 use image::{codecs::gif::GifDecoder, AnimationDecoder, Delay, DynamicImage};
 
@@ -59,6 +61,153 @@ fn loop_count(data: &[u8]) -> u16 {
         pos += 1;
     }
     0
+}
+
+/// Lit les frames d un WebP animate.
+///
+/// La crate "image" ne decode pas les WebP page par page : ImageMagick
+/// extrait les frames composees (une animation WebP ne stocke souvent que
+/// la partie changee de chaque frame) et leurs delais.
+pub fn read_webp(data: &[u8]) -> Option<Animation> {
+    let binary = super::image_ops2::magick_binary()?;
+    let dir = std::env::temp_dir().join(format!("snapotter-webp-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let input = dir.join("in.webp");
+    std::fs::write(&input, data).ok()?;
+    let extracted = Command::new(&binary)
+        .arg("convert")
+        .arg("-coalesce")
+        .arg(&input)
+        .arg(dir.join("f_%04d.png"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !extracted {
+        let _ = std::fs::remove_dir_all(&dir);
+        return None;
+    }
+    let delays = frame_delays(&binary, &input);
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .ok()?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().map(|ext| ext == "png").unwrap_or(false))
+        .collect();
+    paths.sort();
+    let mut frames = Vec::with_capacity(paths.len());
+    for (index, path) in paths.iter().enumerate() {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        let Ok(image) = super::image_ops2::decode(&bytes) else {
+            continue;
+        };
+        let millis = delays.get(index).copied().unwrap_or(100);
+        frames.push((delay_from_millis(millis), image));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    if frames.len() < 2 {
+        return None;
+    }
+    Some(Animation { frames, repeat: 0 })
+}
+
+/// Delais de chaque frame, en millisecondes.
+fn frame_delays(binary: &str, input: &std::path::Path) -> Vec<u16> {
+    let Ok(output) = Command::new(binary)
+        .arg("identify")
+        .arg("-format")
+        .arg("%T ")
+        .arg(input)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .filter_map(|value| value.parse::<u16>().ok())
+        .collect()
+}
+
+/// Un delai en millisecondes.
+fn delay_from_millis(millis: u16) -> Delay {
+    Delay::from_numer_denom_ms(millis as u32, 1)
+}
+
+/// Ecrit une animation WebP.
+pub fn write_webp(animation: &Animation) -> Result<Vec<u8>, ToolError> {
+    let Some(binary) = super::image_ops2::magick_binary() else {
+        return Err(super::procs::missing("ImageMagick", "to write the animation"));
+    };
+    let dir = std::env::temp_dir().join(format!("snapotter-webp-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).map_err(|e| ToolError::failed(e.to_string()))?;
+    let mut frames = Vec::with_capacity(animation.frames.len());
+    for (index, (_delay, image)) in animation.frames.iter().enumerate() {
+        let path = dir.join(format!("f_{index:04}.png"));
+        let mut png = Vec::new();
+        image
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .map_err(|e| ToolError::failed(e.to_string()))?;
+        std::fs::write(&path, &png).map_err(|e| ToolError::failed(e.to_string()))?;
+        frames.push(path);
+    }
+    let output_path = dir.join("out.webp");
+    let mut command = Command::new(&binary);
+    if binary == "magick" {
+        command.arg("convert");
+    }
+    command.arg("-loop").arg("0").arg("-quality").arg("95");
+    for (delay, _image) in &animation.frames {
+        let (numer, denom) = delay.numer_denom_ms();
+        let millis = numer as f64 / denom.max(1) as f64;
+        command.arg("-delay").arg(millis.round().max(0.0).to_string());
+    }
+    for path in &frames {
+        command.arg(path);
+    }
+    command.arg(&output_path);
+    let status = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| ToolError::failed(e.to_string()))?;
+    let data = std::fs::read(&output_path).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    if !status.success() {
+        return Err(ToolError::failed("ImageMagick could not write the animation"));
+    }
+    data.ok_or_else(|| ToolError::failed("ImageMagick did not write the animation"))
+}
+/// Une animation chargee, et le format dans lequel elle doit etre reecrite.
+pub struct Loaded {
+    pub animation: Animation,
+    pub webp: bool,
+}
+
+/// Charge une animation, GIF ou WebP.
+pub fn read(data: &[u8]) -> Option<Loaded> {
+    if let Some(animation) = read_gif(data) {
+        return Some(Loaded {
+            animation,
+            webp: false,
+        });
+    }
+    read_webp(data).map(|animation| Loaded { animation, webp: true })
+}
+
+/// Ecrit une animation dans le format d ou elle vient.
+pub fn write(loaded: &Loaded) -> Result<Vec<u8>, ToolError> {
+    if loaded.webp {
+        write_webp(&loaded.animation)
+    } else {
+        write_gif(&loaded.animation)
+    }
 }
 
 /// Ecrit une animation GIF.

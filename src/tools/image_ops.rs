@@ -391,9 +391,9 @@ impl ToolHandler for Resize {
         );
         // L amont garde les frames d une animation : le redimensionnement
         // est applique a chacune, et l animation est reecrite.
-        if let Some(animation) = super::animated::read_gif(&input.data) {
-            let mut frames = Vec::with_capacity(animation.frames.len());
-            for (delay, frame) in &animation.frames {
+        if let Some(loaded) = super::animated::read(&input.data) {
+            let mut frames = Vec::with_capacity(loaded.animation.frames.len());
+            for (delay, frame) in &loaded.animation.frames {
                 let mut png = Vec::new();
                 frame
                     .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
@@ -403,13 +403,21 @@ impl ToolHandler for Resize {
                 frames.push((*delay, resized));
             }
             (ctx.report)(80, Some("encodage"));
-            let data = super::animated::write_gif(&super::animated::Animation {
-                frames,
-                repeat: animation.repeat,
+            let data = super::animated::write(&super::animated::Loaded {
+                animation: super::animated::Animation {
+                    frames,
+                    repeat: loaded.animation.repeat,
+                },
+                webp: loaded.webp,
             })?;
+            let (extension, content_type) = if loaded.webp {
+                ("webp", "image/webp")
+            } else {
+                ("gif", "image/gif")
+            };
             return Ok(ToolOutcome::File(ToolOutput {
-                filename: replace_extension(&input.filename, "gif"),
-                content_type: "image/gif".to_string(),
+                filename: replace_extension(&input.filename, extension),
+                content_type: content_type.to_string(),
                 data,
                 warnings: Vec::new(),
                 extra_files: Vec::new(),

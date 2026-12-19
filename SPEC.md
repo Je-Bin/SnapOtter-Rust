@@ -176,13 +176,16 @@ L amont ouvre les GIF en mode `animated` : `resize` est page-aware (chaque frame
 redimensionnee) et `rotate` traite l animation image par image. Une animation traitee
 reste donc une animation, avec ses delais et son nombre de repetitions.
 
-Le port fait de meme : le module `src/tools/animated.rs` lit les frames du GIF (delais
+Le port fait de meme : le module `src/tools/animated.rs` lit les frames (delais
 et nombre de repetitions compris), applique l operation a chacune, puis reecrit
 l animation. Les encodeurs different (sharp contre la crate `gif`), donc les octets
 produits aussi : le harnais compare la structure, pas les octets.
 
-Limite connue : les WebP et PNG animes sont reduits a leur premiere image, la
+Les WebP animes passent par ImageMagick, qui compose les frames (une
+animation WebP ne stocke souvent que la partie changee de chaque frame) et les
+reecrit. Limite connue : les PNG animes sont reduits a leur premiere image, la
 crate `image` ne sachant pas les decoder page par page.
+
 ### Les operations d image passent par libvips, comme sharp
 
 Sharp est une enveloppe de libvips : l amont rend ses images avec la
