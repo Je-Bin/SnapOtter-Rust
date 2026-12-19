@@ -278,12 +278,26 @@ async fn execute_job(
                 .map_err(|e| ToolError::failed(e.to_string()))?;
             // Le resultat du job a la forme de la reponse d'outil : c'est
             // ce que la route de suivi relit dans progress.result.
-            let outputs = json!({
+            let original_size: usize = ctx.inputs.iter().map(|input| input.data.len()).sum();
+            let mut outputs = json!({
                 "jobId": job_id,
-                "downloadUrl": format!("/api/v1/download/{job_id}/{}", output.filename),
-                "originalSize": output.data.len(),
+                "downloadUrl": format!(
+                    "/api/v1/download/{job_id}/{}",
+                    crate::util::percent_encode(&output.filename)
+                ),
+                "originalSize": original_size,
                 "processedSize": output.data.len(),
             });
+            // Les informations de l'outil (texte extrait, metadonnees) suivent
+            // la reponse, comme en amont.
+            if let Some(extra) = output.result.as_object() {
+                for (key, value) in extra {
+                    outputs[key] = value.clone();
+                }
+            }
+            if !output.warnings.is_empty() {
+                outputs["warnings"] = json!(output.warnings);
+            }
             let _ = finish_job(
                 &runner.db,
                 job_id,

@@ -42,6 +42,11 @@ RUN apt-get update \
         tesseract-ocr-fra \
         tesseract-ocr-deu \
         tesseract-ocr-spa \
+        tesseract-ocr-osd \
+        tesseract-ocr-jpn \
+        tesseract-ocr-chi-sim \
+        tesseract-ocr-kor \
+        tesseract-ocr-ara \
         xz-utils \
     && rm -rf /var/lib/apt/lists/* \
     && fc-cache -f 2>/dev/null || true

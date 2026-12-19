@@ -954,6 +954,8 @@ def main():
                  "image/sharpening")
     compare_tool("image", "strip-metadata", {}, jpg_sample, "image/strip-metadata")
     compare_tool("image", "histogram", {}, jpg_sample, "image/histogram")
+    compare_tool("image", "ocr", {"language": "auto"}, jpg_sample, "image/ocr")
+    compare_tool("pdf", "ocr-pdf", {"language": "auto"}, pdf_sample, "pdf/ocr-pdf")
     compare_tool("image", "vectorize", {"colorMode": "bw"}, jpg_sample, "image/vectorize")
     compare_tool("image", "image-pad", {"target": "1:1", "background": "color"},
                  jpg_sample, "image/image-pad")

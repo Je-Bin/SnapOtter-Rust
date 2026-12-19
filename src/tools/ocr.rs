@@ -1,0 +1,402 @@
+//! Extraction de texte : OCR d'images et de PDF, par Tesseract.
+//!
+//! Le niveau rapide de l'amont s'appuie sur Tesseract ; le port fait de
+//! meme, et detecte le script quand la langue est automatique.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Value};
+
+use super::schema::{self, Field};
+use super::{ToolContext, ToolError, ToolHandler, ToolOutcome, ToolOutput, ToolResult};
+
+/// Les langues de l'amont et le modele Tesseract correspondant.
+fn tesseract_language(language: &str) -> Option<&'static str> {
+    match language {
+        "en" => Some("eng"),
+        "de" => Some("deu"),
+        "fr" => Some("fra"),
+        "es" => Some("spa"),
+        "zh" => Some("chi_sim"),
+        "ja" => Some("jpn"),
+        "ko" => Some("kor"),
+        "ar" => Some("ara"),
+        _ => None,
+    }
+}
+
+/// Detecte le script de l'image, comme le fait le mode automatique.
+fn detect_script(path: &Path) -> Option<&'static str> {
+    let output = Command::new("tesseract")
+        .arg(path)
+        .arg("stdout")
+        .arg("--psm")
+        .arg("0")
+        .arg("-l")
+        .arg("osd")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let Some(rest) = line.trim().strip_prefix("Script:") else {
+            continue;
+        };
+        return match rest.trim() {
+            "Japanese" => Some("jpn"),
+            "Han" | "Chinese" => Some("chi_sim"),
+            "Hangul" | "Korean" => Some("kor"),
+            "Arabic" => Some("ara"),
+            "Latin" => Some("eng"),
+            "Cyrillic" => Some("eng"),
+            "Greek" => Some("eng"),
+            "Hebrew" => Some("eng"),
+            "Devanagari" => Some("eng"),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// Execute Tesseract sur une image et rend le texte extrait.
+///
+/// Le mode automatique de Tesseract (psm 3) laisse passer les images a peu
+/// de texte ; le mode « bloc uniforme » (psm 6) les lit, et le mode « texte
+/// dispersé » (psm 11) sert de repli.
+fn run_tesseract(path: &Path, language: Option<&str>) -> Result<String, ToolError> {
+    let mut text = tesseract_once(path, language, 6)?;
+    if text.trim().is_empty() {
+        if let Ok(second) = tesseract_once(path, language, 11) {
+            if !second.trim().is_empty() {
+                text = second;
+            }
+        }
+    }
+    Ok(text)
+}
+
+/// Une passe de Tesseract, dans un mode de segmentation donne.
+fn tesseract_once(
+    path: &Path,
+    language: Option<&str>,
+    psm: u32,
+) -> Result<String, ToolError> {
+    let dir = std::env::temp_dir().join(format!("snapotter-ocr-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).map_err(|e| ToolError::failed(e.to_string()))?;
+    let output_base = dir.join("out");
+    let mut command = Command::new("tesseract");
+    command.arg(path).arg(&output_base);
+    if let Some(language) = language {
+        command.arg("-l").arg(language);
+    }
+    command.arg("--psm").arg(psm.to_string());
+    command.arg("txt");
+    let output = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                ToolError::unsupported("tesseract binary not found (set TESSERACT_PATH or install tesseract)")
+            } else {
+                ToolError::failed(format!("spawn tesseract: {err}"))
+            }
+        })?;
+    let text_path = dir.join("out.txt");
+    let text = std::fs::read_to_string(&text_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let last = detail.lines().last().unwrap_or("").trim().to_string();
+        // Une langue absente est une erreur d'entree, pas une panne.
+        if last.contains("Failed loading language") || last.contains("Error opening data file") {
+            return Err(ToolError::invalid(format!(
+                "OCR language not available: {last}"
+            )));
+        }
+        return Err(ToolError::failed(format!("tesseract failed: {last}")));
+    }
+    Ok(text)
+}
+
+/// Les langues essayees quand la detection de script reste muette.
+///
+/// L'amont detecte la langue avec son moteur ; Tesseract n'a besoin que d'un
+/// modele, mais sa detection de script echoue sur les images tres pauvres en
+/// texte. On balaie alors les modeles installes et on garde la lecture la
+/// plus fournie.
+const FALLBACK_LANGUAGES: [&str; 8] = [
+    "eng", "jpn", "chi_sim", "kor", "ara", "fra", "deu", "spa",
+];
+
+/// La qualite d'une lecture : la confiance moyenne, et le nombre de
+/// caracteres appartenant a un mot d'au moins deux caracteres.
+///
+/// Une lecture qui ne contient aucun mot de deux caracteres n'est pas du
+/// texte : c'est du bruit de reconnaissance. La confiance, ensuite, departage
+/// les lectures restantes.
+fn tesseract_quality(path: &Path, language: &str) -> (usize, f64) {
+    let Ok(output) = Command::new("tesseract")
+        .arg(path)
+        .arg("stdout")
+        .arg("-l")
+        .arg(language)
+        .arg("--psm")
+        .arg("6")
+        .arg("tsv")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+    else {
+        return (0, 0.0);
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut total = 0f64;
+    let mut weight = 0f64;
+    let mut meaningful = 0usize;
+    for line in text.lines().skip(1) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() < 12 || fields[0] != "5" {
+            continue;
+        }
+        let word = fields[11];
+        if word.trim().is_empty() {
+            continue;
+        }
+        let Ok(confidence) = fields[10].parse::<f64>() else {
+            continue;
+        };
+        let length = word.chars().count().max(1) as f64;
+        total += confidence * length;
+        weight += length;
+        if word.chars().count() >= 2 {
+            meaningful += word.chars().count();
+        }
+    }
+    let confidence = if weight > 0.0 { total / weight } else { 0.0 };
+    (meaningful, confidence)
+}
+
+/// La langue du texte, quand elle est automatique.
+///
+/// La detection de script de Tesseract echoue sur les images tres pauvres en
+/// texte : on balaie alors les modeles installes et on garde celui qui lit
+/// le plus.
+fn detect_language(path: &Path) -> &'static str {
+    if let Some(code) = detect_script(path) {
+        return code;
+    }
+    let mut best = "eng";
+    let mut best_quality = (0usize, -1f64);
+    for code in FALLBACK_LANGUAGES {
+        let Ok(text) = run_tesseract(path, Some(code)) else {
+            continue;
+        };
+        if text.chars().all(|c| c.is_whitespace()) {
+            continue;
+        }
+        let quality = tesseract_quality(path, code);
+        if quality > best_quality {
+            best_quality = quality;
+            best = code;
+        }
+    }
+    best
+}
+
+/// Extrait le texte, en detectant la langue quand elle est automatique.
+fn extract_text(path: &Path, language: &str) -> Result<String, ToolError> {
+    if language == "auto" {
+        let code = detect_language(path);
+        return run_tesseract(path, Some(code));
+    }
+    run_tesseract(path, tesseract_language(language))
+}
+
+/// Le charge utile du resultat, comme l'amont.
+fn ocr_payload(text: &str, requested: &str) -> Value {
+    let mut payload = json!({
+        "text": text,
+        "device": "cpu",
+        "engine": "tesseract",
+        "degraded": false,
+        "provider": "native",
+        "warnings": [],
+        "actualQuality": "fast",
+        "requestedQuality": requested,
+    });
+    if text.trim().is_empty() {
+        payload["warning"] = json!("No text was detected in this image.");
+    }
+    payload
+}
+
+/// Outil ocr : extrait le texte d'une image.
+pub struct Ocr;
+
+impl ToolHandler for Ocr {
+    fn id(&self) -> &'static str {
+        "ocr"
+    }
+
+    fn run(&self, ctx: &ToolContext) -> ToolResult {
+        let fields = [
+            Field::enumeration("quality", &["fast", "balanced", "best"], None),
+            Field::enumeration(
+                "language",
+                &["auto", "en", "de", "fr", "es", "zh", "ja", "ko", "ar"],
+                Some("auto"),
+            ),
+            Field::boolean("enhance", false),
+            Field::enumeration("engine", &["tesseract", "paddleocr"], None),
+        ];
+        let settings = schema::validate(&ctx.settings, &fields)?;
+        let language = settings
+            .get("language")
+            .and_then(|v| v.as_str())
+            .unwrap_or("auto")
+            .to_string();
+        let quality = settings
+            .get("quality")
+            .and_then(|v| v.as_str())
+            .unwrap_or("fast")
+            .to_string();
+
+        let input = ctx.input()?;
+        let base = super::image_ops2::base_name_pub(&input.filename);
+        let in_path = super::image_ops2::stage_input(ctx, &input.filename, &input.data)?;
+
+        let text = extract_text(&in_path, &language)?;
+        Ok(ToolOutcome::File(ToolOutput {
+            filename: format!("{base}_ocr.txt"),
+            content_type: "text/plain".to_string(),
+            data: text.as_bytes().to_vec(),
+            warnings: Vec::new(),
+            result: ocr_payload(&text, &quality),
+            extra_files: Vec::new(),
+        }))
+    }
+}
+
+/// Outil ocr-pdf : extrait le texte des pages d'un PDF.
+pub struct OcrPdf;
+
+impl ToolHandler for OcrPdf {
+    fn id(&self) -> &'static str {
+        "ocr-pdf"
+    }
+
+    fn run(&self, ctx: &ToolContext) -> ToolResult {
+        let fields = [
+            Field::enumeration("quality", &["fast", "balanced", "best"], None),
+            Field::enumeration(
+                "language",
+                &["auto", "en", "de", "fr", "es", "zh", "ja", "ko", "ar"],
+                Some("auto"),
+            ),
+            Field::boolean("enhance", false),
+            Field::enumeration("engine", &["tesseract", "paddleocr"], None),
+        ];
+        let settings = schema::validate(&ctx.settings, &fields)?;
+        let language = settings
+            .get("language")
+            .and_then(|v| v.as_str())
+            .unwrap_or("auto")
+            .to_string();
+        let quality = settings
+            .get("quality")
+            .and_then(|v| v.as_str())
+            .unwrap_or("fast")
+            .to_string();
+
+        let input = ctx.input()?;
+        let base = super::image_ops2::base_name_pub(&input.filename);
+        let in_path = super::image_ops2::stage_input(ctx, &input.filename, &input.data)?;
+
+        // Chaque page est rendue en image par Ghostscript, puis lue.
+        let dir = ctx.scratch_dir.join("ocr");
+        std::fs::create_dir_all(&dir).map_err(|e| ToolError::failed(e.to_string()))?;
+        let pattern = dir.join("page-%d.png");
+        let render = Command::new("gs")
+            .arg("-dSAFER")
+            .arg("-dBATCH")
+            .arg("-dNOPAUSE")
+            .arg("-dQUIET")
+            .arg("-sDEVICE=png16m")
+            .arg("-r200")
+            .arg(format!("-sOutputFile={}", pattern.to_string_lossy()))
+            .arg(&in_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|err| {
+                if err.kind() == std::io::ErrorKind::NotFound {
+                    ToolError::unsupported("gs binary not found (set GS_PATH or install ghostscript)")
+                } else {
+                    ToolError::failed(format!("spawn gs: {err}"))
+                }
+            })?;
+        if !render.status.success() {
+            let detail = String::from_utf8_lossy(&render.stderr);
+            return Err(ToolError::failed(format!(
+                "gs failed: {}",
+                detail.lines().last().unwrap_or("").trim()
+            )));
+        }
+        let mut pages: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+            .map_err(|e| ToolError::failed(e.to_string()))?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| {
+                path.extension()
+                    .map(|ext| ext == "png")
+                    .unwrap_or(false)
+            })
+            .collect();
+        pages.sort();
+
+        // La langue est determinee sur la premiere page : un document est
+        // homogene, et le balayage des modeles serait repete pour rien.
+        let page_language = if language == "auto" {
+            // Un document est homogene : la detection de script de la premiere
+            // page suffit, et le balayage des modeles serait repete pour rien.
+            pages
+                .first()
+                .and_then(|page| detect_script(page))
+                .unwrap_or("eng")
+        } else {
+            tesseract_language(&language).unwrap_or("eng")
+        };
+        // Chaque page est introduite par un marqueur, comme l'amont.
+        let mut parts: Vec<String> = Vec::new();
+        for (index, page) in pages.iter().enumerate() {
+            let page_text = run_tesseract(page, Some(page_language))?;
+            parts.push(format!(
+                "--- Page {} ---\n\n{}",
+                index + 1,
+                page_text.trim_end()
+            ));
+        }
+        let text = parts.join("\n\n");
+        // Le PDF renvoie le nombre de pages lues, pas le texte : celui-ci
+        // est dans le fichier produit.
+        let mut payload = ocr_payload("", &quality);
+        if let Some(object) = payload.as_object_mut() {
+            object.remove("text");
+        }
+        payload["pages"] = json!(pages.len());
+        Ok(ToolOutcome::File(ToolOutput {
+            filename: format!("{base}_ocr.txt"),
+            content_type: "text/plain".to_string(),
+            data: text.as_bytes().to_vec(),
+            warnings: Vec::new(),
+            result: payload,
+            extra_files: Vec::new(),
+        }))
+    }
+}

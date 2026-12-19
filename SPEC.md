@@ -157,6 +157,7 @@ points par pouce), comme en amont.
 | rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 45 | libvips | crate image | moyen 2,9 (direction et canevas conformes) |
 | lqip-placeholder | libvips | crate image | moyen 6,7 (flou gaussien contre flou box) |
+| ocr (image) | Tesseract, detection de script | Tesseract, balayage des modeles | texte different quand l'image ne contient que quelques caracteres : la detection de script de Tesseract echoue sous dix caracteres, l'amont la reussit |
 
 Les differences residuelles viennent du noyau de reechantillonnage : sharp
 (libvips) utilise une transformation affine avec premultiplication, la crate
@@ -218,6 +219,22 @@ d'images en archive ZIP.
 
 Le canevas de padding est calcule comme en amont : la plus grande
 dimension est respectee et les deux cotes sont rendues paires.
+
+### Extraction de texte (OCR)
+
+`ocr` et `ocr-pdf` sont portes avec Tesseract, comme le niveau rapide de
+l'amont. Les modeles de langues (anglais, francais, allemand, espagnol,
+japonais, chinois simplifie, coreen, arabe) et la detection de script sont
+embarques dans l'image.
+
+Le PDF est rendu page par page par Ghostscript : poppler ne sait pas
+rendre les polices incompletes, Ghostscript si. Le texte produit est
+identique a celui de l'amont, octet pour octet, marqueurs de page
+compris.
+
+Pour une image, la langue est deduite de la detection de script ; quand
+elle reste muette (image tres pauvre en texte), les modeles installes sont
+balayes et la lecture la plus fournie est retenue.
 
 ### Outils video, audio et sous-titres supplementaires portes
 

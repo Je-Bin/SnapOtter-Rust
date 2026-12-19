@@ -18,6 +18,7 @@ pub mod image_ops3;
 pub mod media_extra;
 pub mod media_more;
 pub mod media_ops;
+pub mod ocr;
 pub mod media_ops2;
 pub mod media_ops3;
 pub mod pdf_engine;
@@ -246,6 +247,9 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Extraction de texte (Tesseract).
+        "ocr" => Some(Arc::new(ocr::Ocr)),
+        "ocr-pdf" => Some(Arc::new(ocr::OcrPdf)),
         // Outils video, audio et sous-titres supplementaires.
         "watermark-video" => Some(Arc::new(media_more::WatermarkVideo)),
         "video-to-webp" => Some(Arc::new(media_more::VideoToWebp)),
