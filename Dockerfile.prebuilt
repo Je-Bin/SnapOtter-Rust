@@ -3,7 +3,9 @@
 # Image construite a partir d'un binaire deja compile hors du conteneur
 # (utile quand la machine de build n'a pas la toolchain Rust).
 
-FROM debian:bookworm-slim
+# Trixie fournit ffmpeg 7.1 ; bookworm ne propose que 5.1, trop ancien
+# pour les filtres que l'amont utilise (loudnorm, asetrate...).
+FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 

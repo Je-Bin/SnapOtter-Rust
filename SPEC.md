@@ -180,6 +180,23 @@ une erreur propre (comme le feature bundle de l'amont).
 4. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
 
 
+
+### Versions des outils systemes
+
+| Outil | Amont | Image du port |
+|---|---|---|
+| ffmpeg | 8.1.2 (build statique) | 7.1.6 (Debian trixie) |
+| qpdf | 11.x/12.x | 11.9 (Debian trixie) |
+| Ghostscript | 10.x | 10.x |
+
+Debian bookworm ne propose que ffmpeg 5.1, trop ancien pour les filtres
+que l'amont utilise (loudnorm suivi d'un aresample echoue en 5.1). L'image
+part donc de debian:trixie-slim, qui fournit ffmpeg 7.1.
+
+Consequence connue : sur video-speed, la duree de la sortie differe de 0,1 s
+(24 images chez l'amont, 25 chez le port). C'est la politique de duplication
+d'images, qui change entre les versions de ffmpeg, pas la logique de l'outil.
+
 ## 7. Mesures
 
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |

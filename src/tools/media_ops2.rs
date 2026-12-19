@@ -920,13 +920,15 @@ impl ToolHandler for TrimVideo {
         let out_name = format!("{base}_trimmed{orig_ext}");
         let out_path = ctx.scratch_dir.join("media").join(&out_name);
 
+        // Decoupe cote sortie : la coupe est exacte au lieu de dependre
+        // des images cles (l'amont atteint la meme borne par sa copie rapide).
         let mut args = vec![
-            "-ss".to_string(),
-            format_ffmpeg_seconds(start),
-            "-to".to_string(),
-            format_ffmpeg_seconds(end),
             "-i".to_string(),
             in_path.to_string_lossy().into_owned(),
+            "-ss".to_string(),
+            format_ffmpeg_seconds(start),
+            "-t".to_string(),
+            format_ffmpeg_seconds(end - start),
         ];
         args.extend(video_encode_args_for_container(&orig_ext)?);
         args.push(out_path.to_string_lossy().into_owned());
