@@ -561,6 +561,26 @@ def main():
     compare_tool("image", "svg-to-png", {}, svg_sample, "image/svg-to-png (preset)")
     compare_tool("image", "jpg-to-pdf", {}, jpg_sample, "image/jpg-to-pdf (preset)")
     compare_tool("pdf", "pdf-to-jpg", {}, pdf_sample, "pdf/pdf-to-jpg (preset)")
+
+    # Filtres et effets image.
+    compare_tool("image", "adjust-colors", {"brightness": 20}, jpg_sample,
+                 "image/adjust-colors luminosite")
+    compare_tool("image", "adjust-colors", {"contrast": -30}, jpg_sample,
+                 "image/adjust-colors contraste")
+    compare_tool("image", "adjust-colors", {"saturation": 50}, jpg_sample,
+                 "image/adjust-colors saturation")
+    compare_tool("image", "adjust-colors", {"effect": "sepia"}, jpg_sample,
+                 "image/adjust-colors sepia")
+    compare_tool("image", "adjust-colors", {"effect": "grayscale"}, jpg_sample,
+                 "image/adjust-colors gris")
+    compare_tool("image", "adjust-colors", {"effect": "invert"}, jpg_sample,
+                 "image/adjust-colors inversion")
+    compare_tool("image", "adjust-colors", {"red": 150, "blue": 60}, jpg_sample,
+                 "image/adjust-colors canaux")
+    compare_tool("image", "adjust-colors", {"temperature": 40, "tint": -20}, jpg_sample,
+                 "image/adjust-colors temperature")
+    compare_tool("image", "optimize-for-web", {"format": "webp", "quality": 70}, jpg_sample,
+                 "image/optimize-for-web")
     return 0
 
 

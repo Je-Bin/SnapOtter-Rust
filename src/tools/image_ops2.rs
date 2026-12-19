@@ -100,18 +100,11 @@ pub fn encode(img: &DynamicImage, format: ImageFormat, quality: Option<u8>) -> R
                 .map_err(|e| ToolError::failed(format!("Cannot encode image: {e}")))?;
         }
         ImageFormat::WebP => {
-            let mut out: Vec<u8> = Vec::new();
-            let mut encoder = image::codecs::webp::WebPEncoder::new_lossless(Cursor::new(&mut out));
-            let rgba = img.to_rgba8();
-            encoder
-                .encode(
-                    rgba.as_raw(),
-                    rgba.width(),
-                    rgba.height(),
-                    image::ExtendedColorType::Rgba8,
-                )
-                .map_err(|e| ToolError::failed(format!("Cannot encode image: {e}")))?;
-            return Ok(out);
+            // La crate image n'encode le WebP qu'en mode sans perte, ce qui
+            // produit des fichiers bien plus gros que ceux de l'amont (qui
+            // utilise l'encodeur avec perte de sharp). On passe donc par
+            // ImageMagick, dont le resultat est comparable.
+            return Err(ToolError::unsupported("WebP encoding needs ImageMagick"));
         }
         ImageFormat::Avif => {
             // La crate image n'encode pas en AVIF : ImageMagick s'en charge.
@@ -197,7 +190,7 @@ fn magick_binary() -> Option<String> {
 
 /// Convertit une image vers un format(ImageMagick gere les formats que la
 /// crate image ne connait pas).
-fn convert_with_magick(
+pub fn convert_with_magick(
     input: &PathBuf,
     output_format: &str,
     quality: Option<u8>,
@@ -824,4 +817,35 @@ startxref
         .as_bytes(),
     );
     out
+}
+
+/// Format de l'image d'entree (detecte par les en-tetes).
+pub fn detect_format(data: &[u8]) -> ImageFormat {
+    ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.format())
+        .unwrap_or(ImageFormat::Png)
+}
+
+/// Extension et type MIME d'un format.
+pub fn format_parts(format: ImageFormat) -> (&'static str, &'static str) {
+    match format {
+        ImageFormat::Png => ("png", "image/png"),
+        ImageFormat::Jpeg => ("jpg", "image/jpeg"),
+        ImageFormat::WebP => ("webp", "image/webp"),
+        ImageFormat::Tiff => ("tiff", "image/tiff"),
+        ImageFormat::Gif => ("gif", "image/gif"),
+        ImageFormat::Bmp => ("bmp", "image/bmp"),
+        _ => ("bin", "application/octet-stream"),
+    }
+}
+
+/// Remplace l'extension d'un nom de fichier.
+pub fn replace_extension(filename: &str, extension: &str) -> String {
+    let stem = filename
+        .rsplit_once('.')
+        .map(|(stem, _)| stem.to_string())
+        .unwrap_or_else(|| filename.to_string());
+    format!("{stem}.{extension}")
 }

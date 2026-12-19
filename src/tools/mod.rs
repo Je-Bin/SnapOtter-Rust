@@ -10,6 +10,7 @@ pub mod csv_ops;
 pub mod files_ops;
 pub mod data_ops;
 pub mod image_family;
+pub mod image_filters;
 pub mod image_ops2;
 pub mod media_ops;
 pub mod media_ops2;
@@ -195,6 +196,8 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
     match id {
         "resize" => Some(Arc::new(image_ops::Resize)),
         "convert" => Some(Arc::new(image_ops2::Convert)),
+        "adjust-colors" => Some(Arc::new(image_filters::AdjustColors)),
+        "optimize-for-web" => Some(Arc::new(image_filters::OptimizeForWeb)),
         "pdf-to-image" => Some(Arc::new(image_ops2::PdfToImage)),
         "svg-to-raster" => Some(Arc::new(image_ops2::SvgToRaster)),
         "image-to-pdf" => Some(Arc::new(image_ops2::ImageToPdf)),
