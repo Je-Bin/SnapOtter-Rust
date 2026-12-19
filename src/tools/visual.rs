@@ -132,6 +132,12 @@ impl ToolHandler for Compose {
 }
 
 /// Compose l'overlay sur la base avec le mode de melange demande.
+///
+/// libvips melange en espace premultiplie : les couleurs sont multipliees
+/// par leur alpha avant le melange, le resultat du melange est pondere par
+/// le produit des deux alpha, et l ensemble est renormalise par l alpha
+/// final. C est ce qui distingue le rendu de l amont de la formule W3C non
+/// premultipliee, des que le calque est translucide.
 fn blend_over(
     canvas: &mut RgbaImage,
     overlay: &RgbaImage,
@@ -152,40 +158,39 @@ fn blend_over(
         }
         let target = canvas.get_pixel_mut(cx as u32, cy as u32);
         let alpha_b = target.0[3] as f32 / 255.0;
-        // Composition conforme a la specification W3C, comme le fait
-        // libvips : le mode de fusion melange la source et le fond, et
-        // l alpha de la source pese sur le melange, pas sur la seule
-        // couleur de la source.
-        let blended = blend_pixel(
-            [source[0], source[1], source[2]],
-            [target.0[0], target.0[1], target.0[2]],
-            blend,
-        );
+        let alpha_o = alpha_s + alpha_b - alpha_s * alpha_b;
+        let source_p = [
+            source[0] as f32 / 255.0 * alpha_s,
+            source[1] as f32 / 255.0 * alpha_s,
+            source[2] as f32 / 255.0 * alpha_s,
+        ];
+        let target_p = [
+            target.0[0] as f32 / 255.0 * alpha_b,
+            target.0[1] as f32 / 255.0 * alpha_b,
+            target.0[2] as f32 / 255.0 * alpha_b,
+        ];
+        let mixed = blend_pixel(source_p, target_p, blend);
         for channel in 0..3 {
-            let cs = source[channel] as f32 / 255.0;
-            let cb = target.0[channel] as f32 / 255.0;
-            let value = alpha_s * (1.0 - alpha_b) * cs
-                + alpha_s * alpha_b * (blended[channel] as f32 / 255.0)
-                + (1.0 - alpha_s) * alpha_b * cb;
-            target.0[channel] = (value * 255.0).round().clamp(0.0, 255.0) as u8;
+            let value = if blend == "over" {
+                // "over" : la source recouvre le fond.
+                source_p[channel] + target_p[channel] * (1.0 - alpha_s)
+            } else {
+                mixed[channel] * alpha_s * alpha_b
+                    + source_p[channel] * (1.0 - alpha_b)
+                    + target_p[channel] * (1.0 - alpha_s)
+            };
+            target.0[channel] = (value / alpha_o.max(f32::EPSILON) * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u8;
         }
-        let out_alpha = alpha_s + alpha_b * (1.0 - alpha_s);
-        target.0[3] = (out_alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+        target.0[3] = (alpha_o * 255.0).round().clamp(0.0, 255.0) as u8;
     }
 }
 
-/// Melange deux couleurs selon le mode de l'amont.
-fn blend_pixel(source: [u8; 3], target: [u8; 3], mode: &str) -> [u8; 3] {
-    let s = [
-        source[0] as f32 / 255.0,
-        source[1] as f32 / 255.0,
-        source[2] as f32 / 255.0,
-    ];
-    let t = [
-        target[0] as f32 / 255.0,
-        target[1] as f32 / 255.0,
-        target[2] as f32 / 255.0,
-    ];
+/// Melange deux couleurs premultipliees selon le mode de l'amont.
+fn blend_pixel(source: [f32; 3], target: [f32; 3], mode: &str) -> [f32; 3] {
+    let s = source;
+    let t = target;
     let mix = |a: f32, b: f32| -> f32 {
         match mode {
             "multiply" => a * b,
@@ -226,9 +231,9 @@ fn blend_pixel(source: [u8; 3], target: [u8; 3], mode: &str) -> [u8; 3] {
             _ => a,
         }
     };
-    let mut out = [0u8; 3];
+    let mut out = [0f32; 3];
     for channel in 0..3 {
-        out[channel] = (mix(s[channel], t[channel]).clamp(0.0, 1.0) * 255.0).round() as u8;
+        out[channel] = mix(s[channel], t[channel]).clamp(0.0, 1.0);
     }
     out
 }

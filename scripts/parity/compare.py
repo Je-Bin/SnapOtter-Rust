@@ -735,6 +735,31 @@ def tool_paths_from_openapi(checkout):
     return found
 
 
+def translucent_overlay(path):
+    """Un calque PNG translucide, ecrit s il n existe pas encore."""
+    if os.path.exists(path):
+        return open(path, "rb").read()
+    import struct
+    import zlib
+
+    width = height = 40
+    rows = []
+    for _ in range(height):
+        rows.append(b"\x00" + bytes((220, 90, 40, 180)) * width)
+    raw = b"".join(rows)
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+
+    png = b"\x89PNG\r\n\x1a\n"
+    png += chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(raw, 9))
+    png += chunk(b"IEND", b"")
+    with open(path, "wb") as handle:
+        handle.write(png)
+    return png
+
 def main():
     upstream_token = login(UPSTREAM, os.environ.get("SNAP_UPSTREAM_PASSWORD", ""),
                            os.environ.get("SNAP_UPSTREAM_USERNAME", "admin"))
@@ -1126,6 +1151,16 @@ def main():
     # Un PNG : la sortie est alors un PNG, dont les pixels sont compares.
     compare_tool("image", "compose", {"x": 10, "y": 10, "blendMode": "multiply"},
                  [sample, sample], "image/compose")
+    # Un calque translucide : la composition avec alpha ne melange pas les
+    # memes couleurs qu un calque opaque.
+    overlay_path = os.environ.get("SNAP_SAMPLE_OVERLAY", "/tmp/snaptest/calque.png")
+    overlay_sample = {"name": "calque.png", "data": translucent_overlay(overlay_path),
+                      "type": "image/png"}
+    compare_tool("image", "compose", {"x": 10, "y": 10, "blendMode": "multiply"},
+                 [sample, overlay_sample], "image/compose calque translucide")
+    for mode in ("screen", "overlay", "soft-light", "difference"):
+        compare_tool("image", "compose", {"x": 10, "y": 10, "blendMode": mode},
+                     [sample, overlay_sample], "image/compose calque translucide %s" % mode)
     compare_tool("image", "collage", {"templateId": "2-h-equal", "gap": 8},
                  [photo_sample, photo_sample], "image/collage")
     compare_tool("image", "meme-generator",

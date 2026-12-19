@@ -110,9 +110,9 @@ migre se connecte avec son mot de passe d origine.
 
 Le harnais compare les fichiers produits pixel par pixel. Tout est identique,
 sauf quatre cas qui restent sous son seuil de tolerance (2,0), mesures et
-detailles dans `SPEC.md` : l arrondi du melange de `compose` (0,261),
-`beautify` (0,001), l anticrenelage des decoupes (0,0 avec 2 niveaux
-d ecart au plus) et l echantillonnage du collage (0,337). Les 208 cas du
+detailles dans `SPEC.md` : l arrondi du melange de `compose` (0,0, un
+niveau), `beautify` (0,001), l anticrenelage des decoupes (0,0 avec 2 niveaux
+d ecart au plus) et l echantillonnage du collage (0,337). Les 213 cas du
 harnais, les 41 du contrat, les 6 des en-tetes, les 15 du front et les 418 de
 la surface de routes sont sans ecart.
 ## Documentation

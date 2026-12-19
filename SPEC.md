@@ -164,7 +164,7 @@ le tableau ci-dessous les detaille.
 | rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 45 | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
 | lqip-placeholder | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
-| compose (melange multiply) | sharp (libvips) | crate `image`, melange W3C | **0,261 / 1** (arrondi du melange) |
+| compose (melange, calque opaque ou translucide) | sharp (libvips) | crate `image`, melange en espace premultiplie comme libvips | **0,0 à 0,261 / 1** (arrondi du melange) |
 | circle-crop, rounded-crop | sharp (SVG) + librsvg | librsvg (rsvg-convert) + crate `image` | **0,0 / 2** (arrondi de la composition) |
 | histogram | SVG + sharp (librsvg) | SVG + rsvg-convert (librsvg) | **0,0 / 0** (identique) |
 | collage | sharp (libvips) | crate `image`, 23 modeles transcrits de l amont | moyen 0,337 (echantillonnage du redimensionnement des images) |
@@ -393,7 +393,7 @@ Rust quand l'algorithme est simple (analyseur XML, ecriture XLSX).
 | qr-generate | npm `qrcode` | `qrencode` (binaire) |
 | barcode-generate | npm `bwip-js` | `zint` (binaire) |
 | barcode-read | `zxing-wasm` (ZXing C++) | `zxing-cpp` (ZXing C++, meme moteur) |
-| compose | sharp (libvips) | crate `image`, melange conforme a la specification W3C |
+| compose | sharp (libvips) | crate `image`, melange en espace premultiplie comme libvips |
 | collage | sharp (libvips) | crate `image`, 23 modeles transcrits de l'amont |
 | meme-generator | sharp + SVG | ImageMagick (mesure du texte, dessin, contour) |
 | gif-tools | sharp (libvips) | crate `image` + crate `gif` |
@@ -643,7 +643,7 @@ redimensionnement, la rotation, le flou et l ombre de beautify).
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
 | Image Docker | 8,28 Go | **2,85 Go** |
-| Memoire au repos | 780–940 Mio | **16–63 Mio** |
+| Memoire au repos | 780–940 Mio | **16–63 Mio** (RSS mesure dans le conteneur ; 17–31 Mio sur `docker stats`, l image etant la plus petite des deux) |
 | Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 

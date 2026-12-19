@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.85"
 description = "Port Rust de SnapOtter : boîte à outils fichiers auto-hébergée (images, PDF, vidéo, audio, documents), sans Node, sans PostgreSQL, sans Redis."
 license = "AGPL-3.0"
-repository = "https://github.com/benjaminscheggia/snapotter-rs"
+repository = "https://github.com/Je-Bin/SnapOtter-Rust"
 readme = "README.md"
 
 [[bin]]
