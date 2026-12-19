@@ -398,6 +398,7 @@ impl ToolHandler for Resize {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             // L'amont n'ajoute pas de champs au resultat pour resize.
             result: serde_json::json!({}),
         }))
@@ -429,6 +430,7 @@ impl ToolHandler for Convert {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             result: serde_json::json!({}),
         }))
     }

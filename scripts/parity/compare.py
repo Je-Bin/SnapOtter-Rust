@@ -537,6 +537,30 @@ def main():
                  "files/merge-text rule")
     compare_tool("files", "merge-text", {"separator": "filename-heading"}, [text1, text2],
                  "files/merge-text titre")
+
+    # Presets de conversion : un seul outil de base, plusieurs formats.
+    jpg_sample = {"name": "photo.jpg", "data": open("/tmp/snaptest/photo.jpg", "rb").read(),
+                  "type": "image/jpeg"}
+    compare_tool("image", "jpg-to-png", {}, jpg_sample, "image/jpg-to-png (preset)")
+    compare_tool("image", "jpg-to-webp", {}, jpg_sample, "image/jpg-to-webp (preset)")
+    compare_tool("image", "png-to-jpg", {}, sample, "image/png-to-jpg (preset)")
+    compare_tool("image", "convert", {"format": "png"}, jpg_sample, "image/convert png")
+    compare_tool("image", "compress-image-to-100kb", {}, jpg_sample,
+                 "image/compress-image-to-100kb (preset)")
+    m4a_sample = {"name": "sample.m4a", "data": open("/tmp/snaptest/sample.m4a", "rb").read(),
+                  "type": "audio/mp4"}
+    svg_sample = {"name": "sample.svg", "data": open("/tmp/snaptest/sample.svg", "rb").read(),
+                  "type": "image/svg+xml"}
+    pdf_sample = {"name": "document.pdf", "data": open("/tmp/snaptest/document.pdf", "rb").read(),
+                  "type": "application/pdf"}
+    compare_tool("audio", "m4a-to-mp3", {}, m4a_sample, "audio/m4a-to-mp3 (preset)")
+    compare_tool("audio", "wav-to-mp3", {}, audio_sample, "audio/wav-to-mp3 (preset)")
+    compare_tool("video", "mp4-to-gif", {}, video_sample, "video/mp4-to-gif (preset)")
+    compare_tool("video", "gif-to-mp4", {}, gif_sample, "video/gif-to-mp4 (preset)")
+    compare_tool("video", "mp4-to-mp3", {}, video_sample, "video/mp4-to-mp3 (preset)")
+    compare_tool("image", "svg-to-png", {}, svg_sample, "image/svg-to-png (preset)")
+    compare_tool("image", "jpg-to-pdf", {}, jpg_sample, "image/jpg-to-pdf (preset)")
+    compare_tool("pdf", "pdf-to-jpg", {}, pdf_sample, "pdf/pdf-to-jpg (preset)")
     return 0
 
 

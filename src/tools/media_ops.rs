@@ -469,6 +469,7 @@ fn media_output(filename: &str, content_type: &str, path: &Path) -> Result<ToolO
         content_type: content_type.to_string(),
         data,
         warnings: Vec::new(),
+            extra_files: Vec::new(),
         result: Value::Null,
     }))
 }

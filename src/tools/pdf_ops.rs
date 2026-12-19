@@ -458,6 +458,7 @@ fn pdf_output(filename: &str, path: &Path) -> Result<ToolOutcome, ToolError> {
         content_type: "application/pdf".to_string(),
         data,
         warnings: Vec::new(),
+            extra_files: Vec::new(),
         result: Value::Null,
     }))
 }
@@ -560,6 +561,7 @@ impl ToolHandler for SplitPdf {
             content_type: "application/zip".to_string(),
             data: buffer.into_inner(),
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             result: Value::Null,
         }))
     }

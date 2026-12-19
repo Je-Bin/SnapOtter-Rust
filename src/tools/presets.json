@@ -1,0 +1,1920 @@
+{
+  "conversionPresets": [
+    {
+      "id": "jpg-to-png",
+      "from": "JPG",
+      "to": "PNG",
+      "base": "convert",
+      "locked": {
+        "format": "png"
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    {
+      "id": "png-to-jpg",
+      "from": "PNG",
+      "to": "JPG",
+      "base": "convert",
+      "locked": {
+        "format": "jpg"
+      },
+      "sourceInputs": [
+        ".png"
+      ]
+    },
+    {
+      "id": "jpg-to-webp",
+      "from": "JPG",
+      "to": "WebP",
+      "base": "convert",
+      "locked": {
+        "format": "webp"
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    {
+      "id": "png-to-webp",
+      "from": "PNG",
+      "to": "WebP",
+      "base": "convert",
+      "locked": {
+        "format": "webp"
+      },
+      "sourceInputs": [
+        ".png"
+      ]
+    },
+    {
+      "id": "webp-to-jpg",
+      "from": "WebP",
+      "to": "JPG",
+      "base": "convert",
+      "locked": {
+        "format": "jpg"
+      },
+      "sourceInputs": [
+        ".webp"
+      ]
+    },
+    {
+      "id": "webp-to-png",
+      "from": "WebP",
+      "to": "PNG",
+      "base": "convert",
+      "locked": {
+        "format": "png"
+      },
+      "sourceInputs": [
+        ".webp"
+      ]
+    },
+    {
+      "id": "jpg-to-avif",
+      "from": "JPG",
+      "to": "AVIF",
+      "base": "convert",
+      "locked": {
+        "format": "avif"
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    {
+      "id": "png-to-avif",
+      "from": "PNG",
+      "to": "AVIF",
+      "base": "convert",
+      "locked": {
+        "format": "avif"
+      },
+      "sourceInputs": [
+        ".png"
+      ]
+    },
+    {
+      "id": "webp-to-avif",
+      "from": "WebP",
+      "to": "AVIF",
+      "base": "convert",
+      "locked": {
+        "format": "avif"
+      },
+      "sourceInputs": [
+        ".webp"
+      ]
+    },
+    {
+      "id": "heic-to-jpg",
+      "from": "HEIC",
+      "to": "JPG",
+      "base": "convert",
+      "locked": {
+        "format": "jpg"
+      },
+      "sourceInputs": [
+        ".heic",
+        ".heif",
+        ".hif"
+      ]
+    },
+    {
+      "id": "heic-to-png",
+      "from": "HEIC",
+      "to": "PNG",
+      "base": "convert",
+      "locked": {
+        "format": "png"
+      },
+      "sourceInputs": [
+        ".heic",
+        ".heif",
+        ".hif"
+      ]
+    },
+    {
+      "id": "heic-to-avif",
+      "from": "HEIC",
+      "to": "AVIF",
+      "base": "convert",
+      "locked": {
+        "format": "avif"
+      },
+      "sourceInputs": [
+        ".heic",
+        ".heif",
+        ".hif"
+      ]
+    },
+    {
+      "id": "jpg-to-gif",
+      "from": "JPG",
+      "to": "GIF",
+      "base": "convert",
+      "locked": {
+        "format": "gif"
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    {
+      "id": "png-to-gif",
+      "from": "PNG",
+      "to": "GIF",
+      "base": "convert",
+      "locked": {
+        "format": "gif"
+      },
+      "sourceInputs": [
+        ".png"
+      ]
+    },
+    {
+      "id": "gif-to-jpg",
+      "from": "GIF",
+      "to": "JPG",
+      "base": "convert",
+      "locked": {
+        "format": "jpg"
+      },
+      "sourceInputs": [
+        ".gif"
+      ]
+    },
+    {
+      "id": "gif-to-png",
+      "from": "GIF",
+      "to": "PNG",
+      "base": "convert",
+      "locked": {
+        "format": "png"
+      },
+      "sourceInputs": [
+        ".gif"
+      ]
+    },
+    {
+      "id": "webp-to-gif",
+      "from": "WebP",
+      "to": "GIF",
+      "base": "convert",
+      "locked": {
+        "format": "gif"
+      },
+      "sourceInputs": [
+        ".webp"
+      ]
+    },
+    {
+      "id": "jpg-to-tiff",
+      "from": "JPG",
+      "to": "TIFF",
+      "base": "convert",
+      "locked": {
+        "format": "tiff"
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    {
+      "id": "png-to-tiff",
+      "from": "PNG",
+      "to": "TIFF",
+      "base": "convert",
+      "locked": {
+        "format": "tiff"
+      },
+      "sourceInputs": [
+        ".png"
+      ]
+    },
+    {
+      "id": "tiff-to-jpg",
+      "from": "TIFF",
+      "to": "JPG",
+      "base": "convert",
+      "locked": {
+        "format": "jpg"
+      },
+      "sourceInputs": [
+        ".tiff",
+        ".tif"
+      ]
+    },
+    {
+      "id": "tiff-to-png",
+      "from": "TIFF",
+      "to": "PNG",
+      "base": "convert",
+      "locked": {
+        "format": "png"
+      },
+      "sourceInputs": [
+        ".tiff",
+        ".tif"
+      ]
+    },
+    {
+      "id": "psd-to-jpg",
+      "from": "PSD",
+      "to": "JPG",
+      "base": "convert",
+      "locked": {
+        "format": "jpg"
+      },
+      "sourceInputs": [
+        ".psd"
+      ]
+    },
+    {
+      "id": "psd-to-png",
+      "from": "PSD",
+      "to": "PNG",
+      "base": "convert",
+      "locked": {
+        "format": "png"
+      },
+      "sourceInputs": [
+        ".psd"
+      ]
+    },
+    {
+      "id": "png-to-eps",
+      "from": "PNG",
+      "to": "EPS",
+      "base": "convert",
+      "locked": {
+        "format": "eps"
+      },
+      "sourceInputs": [
+        ".png"
+      ]
+    },
+    {
+      "id": "jpg-to-eps",
+      "from": "JPG",
+      "to": "EPS",
+      "base": "convert",
+      "locked": {
+        "format": "eps"
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    {
+      "id": "eps-to-png",
+      "from": "EPS",
+      "to": "PNG",
+      "base": "convert",
+      "locked": {
+        "format": "png"
+      },
+      "sourceInputs": [
+        ".eps"
+      ]
+    },
+    {
+      "id": "eps-to-jpg",
+      "from": "EPS",
+      "to": "JPG",
+      "base": "convert",
+      "locked": {
+        "format": "jpg"
+      },
+      "sourceInputs": [
+        ".eps"
+      ]
+    },
+    {
+      "id": "png-to-svg",
+      "from": "PNG",
+      "to": "SVG",
+      "base": "vectorize",
+      "locked": {},
+      "sourceInputs": [
+        ".png"
+      ]
+    },
+    {
+      "id": "jpg-to-svg",
+      "from": "JPG",
+      "to": "SVG",
+      "base": "vectorize",
+      "locked": {},
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    {
+      "id": "tiff-to-svg",
+      "from": "TIFF",
+      "to": "SVG",
+      "base": "vectorize",
+      "locked": {},
+      "sourceInputs": [
+        ".tiff",
+        ".tif"
+      ]
+    },
+    {
+      "id": "psd-to-svg",
+      "from": "PSD",
+      "to": "SVG",
+      "base": "vectorize",
+      "locked": {},
+      "sourceInputs": [
+        ".psd"
+      ]
+    },
+    {
+      "id": "eps-to-svg",
+      "from": "EPS",
+      "to": "SVG",
+      "base": "vectorize",
+      "locked": {},
+      "sourceInputs": [
+        ".eps"
+      ]
+    },
+    {
+      "id": "svg-to-png",
+      "from": "SVG",
+      "to": "PNG",
+      "base": "svg-to-raster",
+      "locked": {
+        "outputFormat": "png"
+      },
+      "sourceInputs": [
+        ".svg",
+        ".svgz"
+      ]
+    },
+    {
+      "id": "svg-to-jpg",
+      "from": "SVG",
+      "to": "JPG",
+      "base": "svg-to-raster",
+      "locked": {
+        "outputFormat": "jpg"
+      },
+      "sourceInputs": [
+        ".svg",
+        ".svgz"
+      ]
+    },
+    {
+      "id": "jpg-to-pdf",
+      "from": "JPG",
+      "to": "PDF",
+      "base": "image-to-pdf",
+      "locked": {},
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg"
+      ]
+    },
+    {
+      "id": "png-to-pdf",
+      "from": "PNG",
+      "to": "PDF",
+      "base": "image-to-pdf",
+      "locked": {},
+      "sourceInputs": [
+        ".png"
+      ]
+    },
+    {
+      "id": "heic-to-pdf",
+      "from": "HEIC",
+      "to": "PDF",
+      "base": "image-to-pdf",
+      "locked": {},
+      "sourceInputs": [
+        ".heic",
+        ".heif",
+        ".hif"
+      ]
+    },
+    {
+      "id": "tiff-to-pdf",
+      "from": "TIFF",
+      "to": "PDF",
+      "base": "image-to-pdf",
+      "locked": {},
+      "sourceInputs": [
+        ".tiff",
+        ".tif"
+      ]
+    },
+    {
+      "id": "webp-to-pdf",
+      "from": "WebP",
+      "to": "PDF",
+      "base": "image-to-pdf",
+      "locked": {},
+      "sourceInputs": [
+        ".webp"
+      ]
+    },
+    {
+      "id": "gif-to-pdf",
+      "from": "GIF",
+      "to": "PDF",
+      "base": "image-to-pdf",
+      "locked": {},
+      "sourceInputs": [
+        ".gif"
+      ]
+    },
+    {
+      "id": "eps-to-pdf",
+      "from": "EPS",
+      "to": "PDF",
+      "base": "image-to-pdf",
+      "locked": {},
+      "sourceInputs": [
+        ".eps"
+      ]
+    },
+    {
+      "id": "pdf-to-jpg",
+      "from": "PDF",
+      "to": "JPG",
+      "base": "pdf-to-image",
+      "locked": {
+        "format": "jpg"
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "pdf-to-png",
+      "from": "PDF",
+      "to": "PNG",
+      "base": "pdf-to-image",
+      "locked": {
+        "format": "png"
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "pdf-to-tiff",
+      "from": "PDF",
+      "to": "TIFF",
+      "base": "pdf-to-image",
+      "locked": {
+        "format": "tiff"
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "mov-to-mp4",
+      "from": "MOV",
+      "to": "MP4",
+      "base": "convert-video",
+      "locked": {
+        "format": "mp4"
+      },
+      "sourceInputs": [
+        ".mov"
+      ]
+    },
+    {
+      "id": "webm-to-mp4",
+      "from": "WEBM",
+      "to": "MP4",
+      "base": "convert-video",
+      "locked": {
+        "format": "mp4"
+      },
+      "sourceInputs": [
+        ".webm"
+      ]
+    },
+    {
+      "id": "mkv-to-mp4",
+      "from": "MKV",
+      "to": "MP4",
+      "base": "convert-video",
+      "locked": {
+        "format": "mp4"
+      },
+      "sourceInputs": [
+        ".mkv"
+      ]
+    },
+    {
+      "id": "avi-to-mp4",
+      "from": "AVI",
+      "to": "MP4",
+      "base": "convert-video",
+      "locked": {
+        "format": "mp4"
+      },
+      "sourceInputs": [
+        ".avi"
+      ]
+    },
+    {
+      "id": "mp4-to-mov",
+      "from": "MP4",
+      "to": "MOV",
+      "base": "convert-video",
+      "locked": {
+        "format": "mov"
+      },
+      "sourceInputs": [
+        ".mp4"
+      ]
+    },
+    {
+      "id": "mp4-to-webm",
+      "from": "MP4",
+      "to": "WEBM",
+      "base": "convert-video",
+      "locked": {
+        "format": "webm"
+      },
+      "sourceInputs": [
+        ".mp4"
+      ]
+    },
+    {
+      "id": "webm-to-mov",
+      "from": "WEBM",
+      "to": "MOV",
+      "base": "convert-video",
+      "locked": {
+        "format": "mov"
+      },
+      "sourceInputs": [
+        ".webm"
+      ]
+    },
+    {
+      "id": "mkv-to-mov",
+      "from": "MKV",
+      "to": "MOV",
+      "base": "convert-video",
+      "locked": {
+        "format": "mov"
+      },
+      "sourceInputs": [
+        ".mkv"
+      ]
+    },
+    {
+      "id": "avi-to-mov",
+      "from": "AVI",
+      "to": "MOV",
+      "base": "convert-video",
+      "locked": {
+        "format": "mov"
+      },
+      "sourceInputs": [
+        ".avi"
+      ]
+    },
+    {
+      "id": "mp4-to-avi",
+      "from": "MP4",
+      "to": "AVI",
+      "base": "convert-video",
+      "locked": {
+        "format": "avi"
+      },
+      "sourceInputs": [
+        ".mp4"
+      ]
+    },
+    {
+      "id": "mov-to-avi",
+      "from": "MOV",
+      "to": "AVI",
+      "base": "convert-video",
+      "locked": {
+        "format": "avi"
+      },
+      "sourceInputs": [
+        ".mov"
+      ]
+    },
+    {
+      "id": "mkv-to-avi",
+      "from": "MKV",
+      "to": "AVI",
+      "base": "convert-video",
+      "locked": {
+        "format": "avi"
+      },
+      "sourceInputs": [
+        ".mkv"
+      ]
+    },
+    {
+      "id": "avi-to-mkv",
+      "from": "AVI",
+      "to": "MKV",
+      "base": "convert-video",
+      "locked": {
+        "format": "mkv"
+      },
+      "sourceInputs": [
+        ".avi"
+      ]
+    },
+    {
+      "id": "mp4-to-gif",
+      "from": "MP4",
+      "to": "GIF",
+      "base": "video-to-gif",
+      "locked": {},
+      "sourceInputs": [
+        ".mp4"
+      ]
+    },
+    {
+      "id": "mov-to-gif",
+      "from": "MOV",
+      "to": "GIF",
+      "base": "video-to-gif",
+      "locked": {},
+      "sourceInputs": [
+        ".mov"
+      ]
+    },
+    {
+      "id": "mkv-to-gif",
+      "from": "MKV",
+      "to": "GIF",
+      "base": "video-to-gif",
+      "locked": {},
+      "sourceInputs": [
+        ".mkv"
+      ]
+    },
+    {
+      "id": "avi-to-gif",
+      "from": "AVI",
+      "to": "GIF",
+      "base": "video-to-gif",
+      "locked": {},
+      "sourceInputs": [
+        ".avi"
+      ]
+    },
+    {
+      "id": "gif-to-mp4",
+      "from": "GIF",
+      "to": "MP4",
+      "base": "gif-to-video",
+      "locked": {
+        "format": "mp4"
+      },
+      "sourceInputs": [
+        ".gif"
+      ]
+    },
+    {
+      "id": "gif-to-webm",
+      "from": "GIF",
+      "to": "WEBM",
+      "base": "gif-to-video",
+      "locked": {
+        "format": "webm"
+      },
+      "sourceInputs": [
+        ".gif"
+      ]
+    },
+    {
+      "id": "gif-to-mov",
+      "from": "GIF",
+      "to": "MOV",
+      "base": "gif-to-video",
+      "locked": {
+        "format": "mov"
+      },
+      "sourceInputs": [
+        ".gif"
+      ]
+    },
+    {
+      "id": "mp4-to-mp3",
+      "from": "MP4",
+      "to": "MP3",
+      "base": "extract-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".mp4"
+      ]
+    },
+    {
+      "id": "mov-to-mp3",
+      "from": "MOV",
+      "to": "MP3",
+      "base": "extract-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".mov"
+      ]
+    },
+    {
+      "id": "mkv-to-mp3",
+      "from": "MKV",
+      "to": "MP3",
+      "base": "extract-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".mkv"
+      ]
+    },
+    {
+      "id": "webm-to-mp3",
+      "from": "WEBM",
+      "to": "MP3",
+      "base": "extract-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".webm"
+      ]
+    },
+    {
+      "id": "avi-to-mp3",
+      "from": "AVI",
+      "to": "MP3",
+      "base": "extract-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".avi"
+      ]
+    },
+    {
+      "id": "mp4-to-wav",
+      "from": "MP4",
+      "to": "WAV",
+      "base": "extract-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".mp4"
+      ]
+    },
+    {
+      "id": "mov-to-wav",
+      "from": "MOV",
+      "to": "WAV",
+      "base": "extract-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".mov"
+      ]
+    },
+    {
+      "id": "mp4-to-ogg",
+      "from": "MP4",
+      "to": "OGG",
+      "base": "extract-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".mp4"
+      ]
+    },
+    {
+      "id": "m4a-to-mp3",
+      "from": "M4A",
+      "to": "MP3",
+      "base": "convert-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".m4a"
+      ]
+    },
+    {
+      "id": "m4a-to-wav",
+      "from": "M4A",
+      "to": "WAV",
+      "base": "convert-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".m4a"
+      ]
+    },
+    {
+      "id": "aac-to-mp3",
+      "from": "AAC",
+      "to": "MP3",
+      "base": "convert-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".aac"
+      ]
+    },
+    {
+      "id": "aac-to-wav",
+      "from": "AAC",
+      "to": "WAV",
+      "base": "convert-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".aac"
+      ]
+    },
+    {
+      "id": "aac-to-flac",
+      "from": "AAC",
+      "to": "FLAC",
+      "base": "convert-audio",
+      "locked": {
+        "format": "flac"
+      },
+      "sourceInputs": [
+        ".aac"
+      ]
+    },
+    {
+      "id": "ogg-to-mp3",
+      "from": "OGG",
+      "to": "MP3",
+      "base": "convert-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".ogg"
+      ]
+    },
+    {
+      "id": "ogg-to-wav",
+      "from": "OGG",
+      "to": "WAV",
+      "base": "convert-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".ogg"
+      ]
+    },
+    {
+      "id": "wav-to-mp3",
+      "from": "WAV",
+      "to": "MP3",
+      "base": "convert-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".wav"
+      ]
+    },
+    {
+      "id": "mp3-to-wav",
+      "from": "MP3",
+      "to": "WAV",
+      "base": "convert-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".mp3"
+      ]
+    },
+    {
+      "id": "flac-to-mp3",
+      "from": "FLAC",
+      "to": "MP3",
+      "base": "convert-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".flac"
+      ]
+    },
+    {
+      "id": "mp3-to-flac",
+      "from": "MP3",
+      "to": "FLAC",
+      "base": "convert-audio",
+      "locked": {
+        "format": "flac"
+      },
+      "sourceInputs": [
+        ".mp3"
+      ]
+    },
+    {
+      "id": "mp3-to-ogg",
+      "from": "MP3",
+      "to": "OGG",
+      "base": "convert-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".mp3"
+      ]
+    },
+    {
+      "id": "mp3-to-m4a",
+      "from": "MP3",
+      "to": "M4A",
+      "base": "convert-audio",
+      "locked": {
+        "format": "m4a"
+      },
+      "sourceInputs": [
+        ".mp3"
+      ]
+    },
+    {
+      "id": "wav-to-flac",
+      "from": "WAV",
+      "to": "FLAC",
+      "base": "convert-audio",
+      "locked": {
+        "format": "flac"
+      },
+      "sourceInputs": [
+        ".wav"
+      ]
+    },
+    {
+      "id": "wav-to-ogg",
+      "from": "WAV",
+      "to": "OGG",
+      "base": "convert-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".wav"
+      ]
+    },
+    {
+      "id": "wav-to-m4a",
+      "from": "WAV",
+      "to": "M4A",
+      "base": "convert-audio",
+      "locked": {
+        "format": "m4a"
+      },
+      "sourceInputs": [
+        ".wav"
+      ]
+    },
+    {
+      "id": "flac-to-wav",
+      "from": "FLAC",
+      "to": "WAV",
+      "base": "convert-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".flac"
+      ]
+    },
+    {
+      "id": "flac-to-ogg",
+      "from": "FLAC",
+      "to": "OGG",
+      "base": "convert-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".flac"
+      ]
+    },
+    {
+      "id": "flac-to-m4a",
+      "from": "FLAC",
+      "to": "M4A",
+      "base": "convert-audio",
+      "locked": {
+        "format": "m4a"
+      },
+      "sourceInputs": [
+        ".flac"
+      ]
+    },
+    {
+      "id": "ogg-to-flac",
+      "from": "OGG",
+      "to": "FLAC",
+      "base": "convert-audio",
+      "locked": {
+        "format": "flac"
+      },
+      "sourceInputs": [
+        ".ogg"
+      ]
+    },
+    {
+      "id": "ogg-to-m4a",
+      "from": "OGG",
+      "to": "M4A",
+      "base": "convert-audio",
+      "locked": {
+        "format": "m4a"
+      },
+      "sourceInputs": [
+        ".ogg"
+      ]
+    },
+    {
+      "id": "m4a-to-flac",
+      "from": "M4A",
+      "to": "FLAC",
+      "base": "convert-audio",
+      "locked": {
+        "format": "flac"
+      },
+      "sourceInputs": [
+        ".m4a"
+      ]
+    },
+    {
+      "id": "m4a-to-ogg",
+      "from": "M4A",
+      "to": "OGG",
+      "base": "convert-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".m4a"
+      ]
+    },
+    {
+      "id": "aac-to-ogg",
+      "from": "AAC",
+      "to": "OGG",
+      "base": "convert-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".aac"
+      ]
+    },
+    {
+      "id": "aac-to-m4a",
+      "from": "AAC",
+      "to": "M4A",
+      "base": "convert-audio",
+      "locked": {
+        "format": "m4a"
+      },
+      "sourceInputs": [
+        ".aac"
+      ]
+    },
+    {
+      "id": "opus-to-mp3",
+      "from": "Opus",
+      "to": "MP3",
+      "base": "convert-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".opus"
+      ]
+    },
+    {
+      "id": "opus-to-wav",
+      "from": "Opus",
+      "to": "WAV",
+      "base": "convert-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".opus"
+      ]
+    },
+    {
+      "id": "opus-to-flac",
+      "from": "Opus",
+      "to": "FLAC",
+      "base": "convert-audio",
+      "locked": {
+        "format": "flac"
+      },
+      "sourceInputs": [
+        ".opus"
+      ]
+    },
+    {
+      "id": "opus-to-ogg",
+      "from": "Opus",
+      "to": "OGG",
+      "base": "convert-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".opus"
+      ]
+    },
+    {
+      "id": "opus-to-m4a",
+      "from": "Opus",
+      "to": "M4A",
+      "base": "convert-audio",
+      "locked": {
+        "format": "m4a"
+      },
+      "sourceInputs": [
+        ".opus"
+      ]
+    },
+    {
+      "id": "wma-to-mp3",
+      "from": "WMA",
+      "to": "MP3",
+      "base": "convert-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".wma"
+      ]
+    },
+    {
+      "id": "wma-to-wav",
+      "from": "WMA",
+      "to": "WAV",
+      "base": "convert-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".wma"
+      ]
+    },
+    {
+      "id": "wma-to-flac",
+      "from": "WMA",
+      "to": "FLAC",
+      "base": "convert-audio",
+      "locked": {
+        "format": "flac"
+      },
+      "sourceInputs": [
+        ".wma"
+      ]
+    },
+    {
+      "id": "wma-to-ogg",
+      "from": "WMA",
+      "to": "OGG",
+      "base": "convert-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".wma"
+      ]
+    },
+    {
+      "id": "wma-to-m4a",
+      "from": "WMA",
+      "to": "M4A",
+      "base": "convert-audio",
+      "locked": {
+        "format": "m4a"
+      },
+      "sourceInputs": [
+        ".wma"
+      ]
+    },
+    {
+      "id": "aiff-to-mp3",
+      "from": "AIFF",
+      "to": "MP3",
+      "base": "convert-audio",
+      "locked": {
+        "format": "mp3"
+      },
+      "sourceInputs": [
+        ".aiff",
+        ".aif"
+      ]
+    },
+    {
+      "id": "aiff-to-wav",
+      "from": "AIFF",
+      "to": "WAV",
+      "base": "convert-audio",
+      "locked": {
+        "format": "wav"
+      },
+      "sourceInputs": [
+        ".aiff",
+        ".aif"
+      ]
+    },
+    {
+      "id": "aiff-to-flac",
+      "from": "AIFF",
+      "to": "FLAC",
+      "base": "convert-audio",
+      "locked": {
+        "format": "flac"
+      },
+      "sourceInputs": [
+        ".aiff",
+        ".aif"
+      ]
+    },
+    {
+      "id": "aiff-to-ogg",
+      "from": "AIFF",
+      "to": "OGG",
+      "base": "convert-audio",
+      "locked": {
+        "format": "ogg"
+      },
+      "sourceInputs": [
+        ".aiff",
+        ".aif"
+      ]
+    },
+    {
+      "id": "aiff-to-m4a",
+      "from": "AIFF",
+      "to": "M4A",
+      "base": "convert-audio",
+      "locked": {
+        "format": "m4a"
+      },
+      "sourceInputs": [
+        ".aiff",
+        ".aif"
+      ]
+    },
+    {
+      "id": "srt-to-vtt",
+      "from": "SRT",
+      "to": "VTT",
+      "base": "convert-subtitles",
+      "locked": {
+        "format": "vtt"
+      },
+      "sourceInputs": [
+        ".srt"
+      ]
+    },
+    {
+      "id": "vtt-to-srt",
+      "from": "VTT",
+      "to": "SRT",
+      "base": "convert-subtitles",
+      "locked": {
+        "format": "srt"
+      },
+      "sourceInputs": [
+        ".vtt"
+      ]
+    },
+    {
+      "id": "ass-to-srt",
+      "from": "ASS",
+      "to": "SRT",
+      "base": "convert-subtitles",
+      "locked": {
+        "format": "srt"
+      },
+      "sourceInputs": [
+        ".ass"
+      ]
+    },
+    {
+      "id": "srt-to-ass",
+      "from": "SRT",
+      "to": "ASS",
+      "base": "convert-subtitles",
+      "locked": {
+        "format": "ass"
+      },
+      "sourceInputs": [
+        ".srt"
+      ]
+    },
+    {
+      "id": "excel-to-csv",
+      "from": "Excel",
+      "to": "CSV",
+      "base": "convert-spreadsheet",
+      "locked": {
+        "format": "csv"
+      },
+      "sourceInputs": [
+        ".xlsx",
+        ".xls"
+      ]
+    },
+    {
+      "id": "otf-to-ttf",
+      "from": "OTF",
+      "to": "TTF",
+      "base": "convert-font",
+      "locked": {
+        "format": "ttf"
+      },
+      "sourceInputs": [
+        ".otf"
+      ]
+    },
+    {
+      "id": "woff-to-ttf",
+      "from": "WOFF",
+      "to": "TTF",
+      "base": "convert-font",
+      "locked": {
+        "format": "ttf"
+      },
+      "sourceInputs": [
+        ".woff"
+      ]
+    },
+    {
+      "id": "woff2-to-ttf",
+      "from": "WOFF2",
+      "to": "TTF",
+      "base": "convert-font",
+      "locked": {
+        "format": "ttf"
+      },
+      "sourceInputs": [
+        ".woff2"
+      ]
+    },
+    {
+      "id": "ttf-to-woff2",
+      "from": "TTF",
+      "to": "WOFF2",
+      "base": "convert-font",
+      "locked": {
+        "format": "woff2"
+      },
+      "sourceInputs": [
+        ".ttf",
+        ".otf"
+      ]
+    }
+  ],
+  "compressPresets": [
+    {
+      "id": "compress-image-to-20kb",
+      "sizeKb": 20,
+      "targetSizeKb": 20,
+      "label": "20 KB",
+      "name": "Compress Image to 20 KB",
+      "description": "Compress image file size to under 20 KB",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 20
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 20
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".gif",
+        ".bmp",
+        ".tiff",
+        ".tif",
+        ".avif",
+        ".heic",
+        ".heif",
+        ".hif",
+        ".svg",
+        ".svgz",
+        ".ico",
+        ".jxl",
+        ".jp2",
+        ".psd",
+        ".tga",
+        ".exr",
+        ".hdr",
+        ".dng",
+        ".cr2",
+        ".cr3",
+        ".nef",
+        ".nrw",
+        ".arw",
+        ".orf",
+        ".rw2",
+        ".raf",
+        ".pef",
+        ".3fr",
+        ".iiq",
+        ".srw",
+        ".x3f",
+        ".rwl",
+        ".gpr",
+        ".fff",
+        ".mrw",
+        ".mef",
+        ".kdc",
+        ".dcr",
+        ".erf",
+        ".ptx",
+        ".ppm",
+        ".pgm",
+        ".pbm",
+        ".qoi",
+        ".dds",
+        ".fits",
+        ".dpx",
+        ".apng",
+        ".cur",
+        ".eps"
+      ]
+    },
+    {
+      "id": "compress-image-to-50kb",
+      "sizeKb": 50,
+      "targetSizeKb": 50,
+      "label": "50 KB",
+      "name": "Compress Image to 50 KB",
+      "description": "Compress image file size to under 50 KB",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 50
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 50
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".gif",
+        ".bmp",
+        ".tiff",
+        ".tif",
+        ".avif",
+        ".heic",
+        ".heif",
+        ".hif",
+        ".svg",
+        ".svgz",
+        ".ico",
+        ".jxl",
+        ".jp2",
+        ".psd",
+        ".tga",
+        ".exr",
+        ".hdr",
+        ".dng",
+        ".cr2",
+        ".cr3",
+        ".nef",
+        ".nrw",
+        ".arw",
+        ".orf",
+        ".rw2",
+        ".raf",
+        ".pef",
+        ".3fr",
+        ".iiq",
+        ".srw",
+        ".x3f",
+        ".rwl",
+        ".gpr",
+        ".fff",
+        ".mrw",
+        ".mef",
+        ".kdc",
+        ".dcr",
+        ".erf",
+        ".ptx",
+        ".ppm",
+        ".pgm",
+        ".pbm",
+        ".qoi",
+        ".dds",
+        ".fits",
+        ".dpx",
+        ".apng",
+        ".cur",
+        ".eps"
+      ]
+    },
+    {
+      "id": "compress-image-to-100kb",
+      "sizeKb": 100,
+      "targetSizeKb": 100,
+      "label": "100 KB",
+      "name": "Compress Image to 100 KB",
+      "description": "Compress image file size to under 100 KB",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 100
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 100
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".gif",
+        ".bmp",
+        ".tiff",
+        ".tif",
+        ".avif",
+        ".heic",
+        ".heif",
+        ".hif",
+        ".svg",
+        ".svgz",
+        ".ico",
+        ".jxl",
+        ".jp2",
+        ".psd",
+        ".tga",
+        ".exr",
+        ".hdr",
+        ".dng",
+        ".cr2",
+        ".cr3",
+        ".nef",
+        ".nrw",
+        ".arw",
+        ".orf",
+        ".rw2",
+        ".raf",
+        ".pef",
+        ".3fr",
+        ".iiq",
+        ".srw",
+        ".x3f",
+        ".rwl",
+        ".gpr",
+        ".fff",
+        ".mrw",
+        ".mef",
+        ".kdc",
+        ".dcr",
+        ".erf",
+        ".ptx",
+        ".ppm",
+        ".pgm",
+        ".pbm",
+        ".qoi",
+        ".dds",
+        ".fits",
+        ".dpx",
+        ".apng",
+        ".cur",
+        ".eps"
+      ]
+    },
+    {
+      "id": "compress-image-to-200kb",
+      "sizeKb": 200,
+      "targetSizeKb": 200,
+      "label": "200 KB",
+      "name": "Compress Image to 200 KB",
+      "description": "Compress image file size to under 200 KB",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 200
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 200
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".gif",
+        ".bmp",
+        ".tiff",
+        ".tif",
+        ".avif",
+        ".heic",
+        ".heif",
+        ".hif",
+        ".svg",
+        ".svgz",
+        ".ico",
+        ".jxl",
+        ".jp2",
+        ".psd",
+        ".tga",
+        ".exr",
+        ".hdr",
+        ".dng",
+        ".cr2",
+        ".cr3",
+        ".nef",
+        ".nrw",
+        ".arw",
+        ".orf",
+        ".rw2",
+        ".raf",
+        ".pef",
+        ".3fr",
+        ".iiq",
+        ".srw",
+        ".x3f",
+        ".rwl",
+        ".gpr",
+        ".fff",
+        ".mrw",
+        ".mef",
+        ".kdc",
+        ".dcr",
+        ".erf",
+        ".ptx",
+        ".ppm",
+        ".pgm",
+        ".pbm",
+        ".qoi",
+        ".dds",
+        ".fits",
+        ".dpx",
+        ".apng",
+        ".cur",
+        ".eps"
+      ]
+    },
+    {
+      "id": "compress-image-to-500kb",
+      "sizeKb": 500,
+      "targetSizeKb": 500,
+      "label": "500 KB",
+      "name": "Compress Image to 500 KB",
+      "description": "Compress image file size to under 500 KB",
+      "base": "compress",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 500
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 500
+      },
+      "sourceInputs": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".gif",
+        ".bmp",
+        ".tiff",
+        ".tif",
+        ".avif",
+        ".heic",
+        ".heif",
+        ".hif",
+        ".svg",
+        ".svgz",
+        ".ico",
+        ".jxl",
+        ".jp2",
+        ".psd",
+        ".tga",
+        ".exr",
+        ".hdr",
+        ".dng",
+        ".cr2",
+        ".cr3",
+        ".nef",
+        ".nrw",
+        ".arw",
+        ".orf",
+        ".rw2",
+        ".raf",
+        ".pef",
+        ".3fr",
+        ".iiq",
+        ".srw",
+        ".x3f",
+        ".rwl",
+        ".gpr",
+        ".fff",
+        ".mrw",
+        ".mef",
+        ".kdc",
+        ".dcr",
+        ".erf",
+        ".ptx",
+        ".ppm",
+        ".pgm",
+        ".pbm",
+        ".qoi",
+        ".dds",
+        ".fits",
+        ".dpx",
+        ".apng",
+        ".cur",
+        ".eps"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-100kb",
+      "sizeKb": 100,
+      "targetSizeKb": 100,
+      "label": "100 KB",
+      "name": "Compress PDF to 100 KB",
+      "description": "Compress PDF file size to under 100 KB",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 100
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 100
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-200kb",
+      "sizeKb": 200,
+      "targetSizeKb": 200,
+      "label": "200 KB",
+      "name": "Compress PDF to 200 KB",
+      "description": "Compress PDF file size to under 200 KB",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 200
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 200
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-500kb",
+      "sizeKb": 500,
+      "targetSizeKb": 500,
+      "label": "500 KB",
+      "name": "Compress PDF to 500 KB",
+      "description": "Compress PDF file size to under 500 KB",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 500
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 500
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-1mb",
+      "sizeKb": 1000,
+      "targetSizeKb": 1000,
+      "label": "1 MB",
+      "name": "Compress PDF to 1 MB",
+      "description": "Compress PDF file size to under 1 MB",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 1000
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 1000
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "compress-pdf-to-2mb",
+      "sizeKb": 2000,
+      "targetSizeKb": 2000,
+      "label": "2 MB",
+      "name": "Compress PDF to 2 MB",
+      "description": "Compress PDF file size to under 2 MB",
+      "base": "compress-pdf",
+      "locked": {
+        "mode": "targetSize",
+        "targetSizeKb": 2000
+      },
+      "lockedSettings": {
+        "mode": "targetSize",
+        "targetSizeKb": 2000
+      },
+      "sourceInputs": [
+        ".pdf"
+      ]
+    }
+  ]
+}

@@ -408,6 +408,28 @@ async fn run_tool(
         return Err(ApiError::bad_request("No file provided"));
     }
 
+    // Un preset verrouille des reglages (le format de sortie d'une conversion,
+    // le mode de compression) : ils priment sur la demande du client.
+    settings = tools::presets::apply_locked(&tool.id, &settings);
+
+    // Les outils de fichier et de document refusent une extension qu'ils
+    // n'acceptent pas (415), comme l'amont.
+    if matches!(tool.modality.as_str(), "file" | "document") && !tool.accepted_inputs.is_empty() {
+        for (filename, _) in &files {
+            let ext = match filename.rsplit_once('.') {
+                Some((_, ext)) => format!(".{}", ext.to_lowercase()),
+                None => String::new(),
+            };
+            if !tool.accepted_inputs.contains(&ext) {
+                return Err(ApiError::new(
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    "UNSUPPORTED_FILE_TYPE",
+                    format!("Unsupported file type \"{}\" for this tool", ext),
+                ));
+            }
+        }
+    }
+
     let job_id = Uuid::new_v4().to_string();
     let original_size: usize = files.iter().map(|(_, data)| data.len()).sum();
 
@@ -478,6 +500,11 @@ async fn run_tool(
             .storage
             .write_job_output(&job_id, &output.filename, &output.data)
             .map_err(|e| ApiError::internal(e.to_string()))?;
+        // Les fichiers supplementaires (une page par PDF rendu...) sont
+        // ecrits dans le meme dossier du job.
+        for (name, data) in &output.extra_files {
+            let _ = state.storage.write_job_output(&job_id, name, data);
+        }
 
         let outputs = json!([{
             "name": output.filename,
@@ -502,7 +529,13 @@ async fn run_tool(
         );
         // Apercu : les PDF ne s'affichent pas dans un navigateur (première
         // page en PNG), les videos ont besoin d'une image de couverture (WebP).
-        let preview_url = if output.content_type == "application/pdf" {
+        // Les routes personnalisees de l'amont (image-to-pdf, pdf-to-image)
+        // n'en produisent pas.
+        let base_id = tools::presets::find(&tool.id)
+            .map(|preset| preset.base.clone())
+            .unwrap_or_else(|| tool.id.clone());
+        let custom_route = matches!(base_id.as_str(), "image-to-pdf" | "pdf-to-image");
+        let preview_url = if output.content_type == "application/pdf" && !custom_route {
             let scratch = state.cfg.workspace_dir.join(format!("preview-{job_id}"));
             match tools::preview::pdf_first_page_preview(&output.data, &scratch) {
                 Some(png) => {

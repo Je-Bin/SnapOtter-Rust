@@ -7,7 +7,7 @@
 use std::io::Cursor;
 
 use image::{DynamicImage, ImageFormat, ImageReader};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::schema::{self, Field, FieldKind};
 use super::{ToolContext, ToolError, ToolErrorKind, ToolHandler, ToolOutcome, ToolOutput, ToolResult};
@@ -166,6 +166,7 @@ impl ToolHandler for Crop {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             result: Value::Null,
         }))
     }
@@ -296,6 +297,7 @@ impl ToolHandler for Rotate {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             result: Value::Null,
         }))
     }
@@ -334,6 +336,7 @@ impl ToolHandler for Grayscale {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             result: Value::Null,
         }))
     }
@@ -368,6 +371,7 @@ impl ToolHandler for Compress {
         let settings = schema::validate(&ctx.settings, &fields)?;
         let mode = settings.get("mode").and_then(|v| v.as_str()).unwrap_or("quality");
         let quality = settings.get("quality").and_then(|v| v.as_f64()).map(|v| v as u8);
+        let target_size_kb = settings.get("targetSizeKb").and_then(|v| v.as_f64()).map(|v| v as u64);
         if mode == "targetSize" && !settings.contains_key("targetSizeKb") {
             return Err(ToolError::invalid_at(
                 "targetSizeKb",
@@ -383,7 +387,24 @@ impl ToolHandler for Compress {
 
         let img = decode(&input.data)?;
         let format = output_format(&input.data);
-        let data = encode(&img, format, quality)?;
+
+        // Mode taille cible : on descend la qualite tant que le fichier
+        // depasse la cible, comme le fait l'amont.
+        let mut result = Value::Null;
+        let data = if mode == "targetSize" {
+            let target_kb = target_size_kb.unwrap_or(0);
+            let target_bytes = (target_kb as u64) * 1024;
+            let mut quality = quality.unwrap_or(90);
+            let mut encoded = encode(&img, format, Some(quality))?;
+            while encoded.len() as u64 > target_bytes && quality > 20 {
+                quality = quality.saturating_sub(10).max(10);
+                encoded = encode(&img, format, Some(quality))?;
+            }
+            result = json!({ "targetKb": target_kb });
+            encoded
+        } else {
+            encode(&img, format, quality)?
+        };
         let (extension, content_type) = format_info(format);
 
         Ok(ToolOutcome::File(ToolOutput {
@@ -391,7 +412,8 @@ impl ToolHandler for Compress {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
-            result: Value::Null,
+            extra_files: Vec::new(),
+            result,
         }))
     }
 }

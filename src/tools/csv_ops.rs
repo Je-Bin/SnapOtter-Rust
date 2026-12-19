@@ -217,6 +217,7 @@ impl ToolHandler for CsvJson {
                 content_type: "text/csv".to_string(),
                 data: csv.into_bytes(),
                 warnings: Vec::new(),
+            extra_files: Vec::new(),
                 result: Value::Null,
             }));
         }
@@ -246,6 +247,7 @@ impl ToolHandler for CsvJson {
             content_type: "application/json".to_string(),
             data: json.into_bytes(),
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             result: Value::Null,
         }))
     }
@@ -407,6 +409,7 @@ impl ToolHandler for MergeCsvs {
             content_type: "text/csv".to_string(),
             data: csv.into_bytes(),
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             result: Value::Null,
         }))
     }
@@ -440,6 +443,7 @@ impl ToolHandler for YamlJson {
                 content_type: "text/yaml".to_string(),
                 data: yaml.into_bytes(),
                 warnings: Vec::new(),
+            extra_files: Vec::new(),
                 result: Value::Null,
             }));
         }
@@ -453,6 +457,7 @@ impl ToolHandler for YamlJson {
             content_type: "application/json".to_string(),
             data: json.into_bytes(),
             warnings: Vec::new(),
+            extra_files: Vec::new(),
             result: Value::Null,
         }))
     }

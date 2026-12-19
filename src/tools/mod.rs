@@ -10,10 +10,12 @@ pub mod csv_ops;
 pub mod files_ops;
 pub mod data_ops;
 pub mod image_family;
+pub mod image_ops2;
 pub mod media_ops;
 pub mod media_ops2;
 pub mod media_ops3;
 pub mod pdf_ops;
+pub mod presets;
 pub mod preview;
 pub mod image_ops;
 pub mod registry;
@@ -77,6 +79,9 @@ pub struct ToolOutput {
     pub warnings: Vec<String>,
     /// Champs additionnels fusionnes dans la reponse JSON de l'outil.
     pub result: Value,
+    /// Fichiers supplementaires produits par l'outil (une page par PDF, par
+    /// exemple). L'API les ecrit dans le dossier du job et expose leur URL.
+    pub extra_files: Vec<(String, Vec<u8>)>,
 }
 
 /// Nature d'une erreur d'outil.
@@ -177,9 +182,22 @@ pub trait ToolHandler: Send + Sync {
 
 /// Trouve le gestionnaire d'un outil par son identifiant.
 pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
+    // Un preset (jpg-to-png, compress-image-to-20kb...) delegue a son outil de
+    // base : les reglages verrouilles sont appliques par l'appelant.
+    if let Some(preset) = presets::find(id) {
+        return base_handler(&preset.base);
+    }
+    base_handler(id)
+}
+
+/// Gestionnaire d'un outil de base (hors preset).
+pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
     match id {
         "resize" => Some(Arc::new(image_ops::Resize)),
-        "convert" => Some(Arc::new(image_ops::Convert)),
+        "convert" => Some(Arc::new(image_ops2::Convert)),
+        "pdf-to-image" => Some(Arc::new(image_ops2::PdfToImage)),
+        "svg-to-raster" => Some(Arc::new(image_ops2::SvgToRaster)),
+        "image-to-pdf" => Some(Arc::new(image_ops2::ImageToPdf)),
         "crop" => Some(Arc::new(image_family::Crop)),
         "rotate" => Some(Arc::new(image_family::Rotate)),
         "grayscale" => Some(Arc::new(image_family::Grayscale)),

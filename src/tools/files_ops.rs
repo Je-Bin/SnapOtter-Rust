@@ -33,6 +33,7 @@ fn file_output(
         content_type: content_type.to_string(),
         data,
         warnings: Vec::new(),
+            extra_files: Vec::new(),
         result,
     }))
 }
