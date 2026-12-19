@@ -186,12 +186,18 @@ pub(crate) fn parse_json_body(
     headers: &HeaderMap,
     body: &axum::body::Bytes,
 ) -> Result<Value, ApiError> {
-    // L amont refuse un corps dont le type de contenu n est pas JSON,
-    // meme vide : c est un 415, pas une erreur de reglage.
+    // L amont refuse un corps dont le type de contenu n est pas connu :
+    // c est un 415. Le type text/plain est accepte, mais son corps arrive
+    // comme une chaine : le schema de l outil le refuse alors en 400.
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
+    if content_type.starts_with("text/plain") {
+        let mut error = ApiError::bad_request("Invalid settings");
+        error.details = Some("Expected object, received string".to_string());
+        return Err(error);
+    }
     if !content_type.starts_with("application/json") && !content_type.contains("+json") {
         return Err(ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -207,6 +213,7 @@ pub(crate) fn parse_json_body(
     }
     serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Malformed JSON in request body"))
 }
+
 /// Construit le routeur.
 pub fn router(state: AppState) -> Router {
     let base = state.cfg.base_path.clone();

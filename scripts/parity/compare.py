@@ -1175,7 +1175,9 @@ def main():
     # administration et edition entreprise.
     # La liste des outils populaires suit l usage : seul l ensemble compte.
     compare_get("/api/v1/tools/popular", "tools/popular", sort_list="tools")
-    compare_get("/api/v1/pipeline/list", "pipeline/list")
+    # Les pipelines enregistres dependent des manipulations faites par le
+    # harnais : seul la forme de la reponse est comparee.
+    compare_get("/api/v1/pipeline/list", "pipeline/list", compare_values=False)
     compare_get("/api/v1/roles", "roles", ignore_paths=("requestId",))
     compare_get("/api/v1/teams", "teams", ignore_paths=("requestId",))
     compare_get("/api/v1/admin/health", "admin/health", ignore_paths=("requestId",))
