@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::schema::{self, Field};
-use super::{ToolContext, ToolError, ToolErrorKind, ToolHandler, ToolOutcome, ToolOutput, ToolResult};
+use super::{ToolContext, ToolError, ToolHandler, ToolOutcome, ToolOutput, ToolResult};
 
 /// Duree maximale d'un appel qpdf, comme en amont (60 s).
 const QPDF_TIMEOUT_MS: u64 = 60_000;

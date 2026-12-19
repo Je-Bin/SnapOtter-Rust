@@ -4,7 +4,7 @@
 //! compris le renommage des en-tetes dupliques, l'inférence des types et la
 //! neutralisation des cellules qui ressemblent a des formules.
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 use super::schema::{self, Field};
 use super::{ToolContext, ToolError, ToolHandler, ToolOutcome, ToolOutput, ToolResult};
@@ -119,7 +119,6 @@ fn escape_formula_cell(value: &str) -> String {
 
 /// Serialise des lignes en CSV, avec neutralisation des formules.
 pub fn write_csv(rows: &[Vec<String>], columns: &[String], delimiter: char) -> String {
-    let mut out = String::new();
     let quote = |value: &str| -> String {
         let value = escape_formula_cell(value);
         if value.contains(delimiter) || value.contains('\n') || value.contains('\r') || value.contains('"') {

@@ -1,7 +1,7 @@
 //! Outils image d'analyse et de composition : calcul de rapport,
 //! filigrane image, encodage base64, decoupe en tuiles.
 
-use image::{DynamicImage, Rgba, RgbaImage};
+use image::{DynamicImage, Rgba};
 use serde_json::{json, Value};
 
 use super::schema::{self, Field, FieldKind};
@@ -207,7 +207,7 @@ impl ToolHandler for WatermarkImage {
         // Le filigrane est redimensionne sur la largeur, sans depasser la
         // hauteur de l'image de fond.
         let mark_width = ((main_width as f32 * scale / 100.0).round() as u32).max(1);
-        let mut scaled = mark.resize_exact(
+        let scaled = mark.resize_exact(
             mark_width,
             main_height,
             image::imageops::FilterType::Lanczos3,

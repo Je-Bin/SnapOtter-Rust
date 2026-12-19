@@ -273,6 +273,97 @@ def compare_json_tool(path, body, label):
     return verdict
 
 
+# Reglages dont la valeur depend de l'instance : on verifie la presence,
+# pas la valeur.
+SETTINGS_INSTANCE_SPECIFIC = {"cookie_secret", "instance_id"}
+# Trace d'un usage administrateur de l'instance : l'amont en a une de plus
+# que le port, qui n'a pas encore d'onboarding traite.
+SETTINGS_TRACE_INSTANCES = {"onboarding.firstProcessedAt"}
+
+
+def compare_settings():
+    """Compare les reglages d'instance.
+
+    Les valeurs deterministes (theme, langue, vue, regles de mot de passe,
+    analytique) doivent etre identiques ; les cles propres a l'instance
+    (secret de cookies, identifiant) seulement presentes des deux cotes.
+    """
+    payloads = {}
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+        request = urllib.request.Request(
+            base + "/api/v1/settings",
+            headers={"Authorization": "Bearer " + token},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                payloads[name] = {"status": response.status,
+                                  "corps": json.loads(response.read())}
+        except urllib.error.HTTPError as err:
+            payloads[name] = {"status": err.code, "corps": {}}
+        except Exception as err:
+            payloads[name] = {"status": 0, "corps": {"_error": str(err)}}
+
+    amont = (payloads["amont"]["corps"] or {}).get("settings") or {}
+    rust = (payloads["rust"]["corps"] or {}).get("settings") or {}
+
+    ecarts = []
+    for key in sorted(set(amont) | set(rust)):
+        if key in SETTINGS_TRACE_INSTANCES:
+            continue
+        if key in SETTINGS_INSTANCE_SPECIFIC:
+            if key not in amont or key not in rust:
+                ecarts.append("%s: present d'un seul cote" % key)
+            continue
+        if key not in rust:
+            ecarts.append("%s: absent du port" % key)
+        elif key not in amont:
+            ecarts.append("%s: absent de l'amont" % key)
+        elif amont[key] != rust[key]:
+            ecarts.append("%s: %r != %r" % (key, amont[key], rust[key]))
+
+    identique = (not ecarts
+                 and payloads["amont"]["status"] == payloads["rust"]["status"])
+    verdict = "OK" if identique else "ECART"
+    resume = "; ".join(ecarts) if ecarts else json.dumps(
+        {"cles": sorted(rust)}, ensure_ascii=False)[:200]
+    print("[%s] %-28s %s" % (verdict, "settings", resume))
+    return verdict
+
+
+def compare_get(path, label, compare_values=True):
+    """Compare une route GET entre l'amont et le port Rust."""
+    results = {}
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+        request = urllib.request.Request(
+            base + path,
+            headers={"Authorization": "Bearer " + token},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                results[name] = {"status": response.status, "corps": json.loads(response.read())}
+        except urllib.error.HTTPError as err:
+            try:
+                results[name] = {"status": err.code, "corps": json.loads(err.read())}
+            except Exception:
+                results[name] = {"status": err.code, "corps": {}}
+        except Exception as err:
+            results[name] = {"status": 0, "corps": {"_error": str(err)}}
+    if compare_values:
+        identique = results["amont"] == results["rust"]
+    else:
+        # Comparaison des cles seulement (le contenu depend de l'instance).
+        identique = (results["amont"]["status"] == results["rust"]["status"]
+                     and sorted(results["amont"]["corps"].keys()) == sorted(results["rust"]["corps"].keys()))
+    verdict = "OK" if identique else "ECART"
+    print("[%s] %-28s %s" % (verdict, label,
+                             json.dumps(results, ensure_ascii=False)[:220]))
+    return verdict
+
+
 def compare_tool(section, tool, settings, sample, label):
     """Compare un outil multipart. `sample` est un echantillon ou une liste."""
     samples = sample if isinstance(sample, list) else [sample]
@@ -645,6 +736,14 @@ def main():
     compare_tool("image", "watermark-image", {"position": "center", "opacity": 40, "scale": 30},
                  [jpg_sample, sample], "image/watermark-image")
     compare_tool("image", "image-to-base64", {}, jpg_sample, "image/image-to-base64")
+
+    # Surface applicative : routes GET comparees entre l'amont et le port.
+    compare_get("/api/v1/config/auth", "config/auth")
+    compare_get("/api/v1/config/locale", "config/locale")
+    compare_get("/api/v1/preferences", "preferences")
+    compare_settings()
+    compare_get("/api/v1/files", "files")
+    compare_get("/api/v1/api-keys", "api-keys")
     return 0
 
 

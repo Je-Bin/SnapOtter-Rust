@@ -89,7 +89,7 @@ fn resolve_target(settings: &Value) -> Result<Target, ToolError> {
         ));
     }
 
-    let mut target: Target = if let Some(pct) = percentage {
+    let target: Target = if let Some(pct) = percentage {
         if !(pct > 0.0 && pct <= MAX_RESIZE_PERCENTAGE) {
             return Err(ToolError::invalid(format!(
                 "percentage must be greater than 0 and at most {}",

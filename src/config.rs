@@ -7,6 +7,12 @@
 use std::env;
 use std::path::PathBuf;
 
+/// Langues supportees par l'amont (packages/shared/src/i18n/index.ts).
+pub const SUPPORTED_LOCALES: [&str; 21] = [
+    "en", "zh-CN", "zh-TW", "ja", "ko", "es", "fr", "it", "pt-BR", "de", "nl", "sv", "ru", "pl", "uk",
+    "ar", "tr", "hi", "vi", "id", "th",
+];
+
 /// Configuration effective du serveur, lue au demarrage.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -29,8 +35,14 @@ pub struct Config {
     pub file_max_age_hours: u64,
     pub default_locale: String,
     pub default_theme: String,
+    /// Vue par defaut des outils : "sidebar" ou "fullscreen".
+    pub default_tool_view: String,
     pub telemetry: bool,
+    /// "on" ou "off" : l'amont ne seme "analyticsEnabled" que si "off".
     pub analytics: bool,
+    /// Secret de signature des cookies ; s'il est absent, il est lu dans
+    /// les reglages (comme l'amont).
+    pub cookie_secret: String,
     pub log_level: String,
 }
 
@@ -45,6 +57,18 @@ fn env_bool(key: &str, fallback: bool) -> bool {
             "1" | "true" | "yes" | "on"
         ),
         Err(_) => fallback,
+    }
+}
+
+/// Valeur d'environnement contrainte a une liste : hors liste, on retombe
+/// sur la valeur par defaut de l'amont.
+fn env_enum(key: &str, allowed: &[&str], fallback: &str) -> String {
+    let raw = env::var(key).unwrap_or_default();
+    let trimmed = raw.trim();
+    if allowed.contains(&trimmed) {
+        trimmed.to_string()
+    } else {
+        fallback.to_string()
     }
 }
 
@@ -103,10 +127,12 @@ impl Config {
             max_upload_size_mb: env_number("MAX_UPLOAD_SIZE_MB", 1024),
             max_workspace_size_gb: env_number("MAX_WORKSPACE_SIZE_GB", 5),
             file_max_age_hours: env_number("FILE_MAX_AGE_HOURS", 24),
-            default_locale: env_string("DEFAULT_LOCALE", "en"),
-            default_theme: env_string("DEFAULT_THEME", "system"),
+            default_locale: env_enum("DEFAULT_LOCALE", &SUPPORTED_LOCALES, "en"),
+            default_theme: env_enum("DEFAULT_THEME", &["light", "dark", "system"], "light"),
+            default_tool_view: env_enum("DEFAULT_TOOL_VIEW", &["sidebar", "fullscreen"], "sidebar"),
             telemetry: env_bool("SNAPOTTER_TELEMETRY", false),
-            analytics: env_bool("SNAPOTTER_ANALYTICS_DEFAULT", false),
+            analytics: env_string("SNAPOTTER_ANALYTICS_DEFAULT", "on").trim() != "off",
+            cookie_secret: env_string("COOKIE_SECRET", ""),
             log_level: env_string("LOG_LEVEL", "info"),
         }
     }

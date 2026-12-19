@@ -7,7 +7,7 @@
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use fancy_regex::Regex;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::schema::{self, Field};
 use super::{ToolContext, ToolError, ToolHandler, ToolOutcome, ToolResult};

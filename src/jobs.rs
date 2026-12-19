@@ -272,7 +272,7 @@ async fn execute_job(
 
     match handler.run(&ctx) {
         Ok(tools::ToolOutcome::File(output)) => {
-            let stored = runner
+            let _stored = runner
                 .storage
                 .write_job_output(job_id, &output.filename, &output.data)
                 .map_err(|e| ToolError::failed(e.to_string()))?;

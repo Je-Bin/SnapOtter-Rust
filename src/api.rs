@@ -14,6 +14,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::app_surface;
 use crate::auth::{self, AuthUser};
 use crate::config::Config;
 use crate::db::Db;
@@ -34,6 +35,8 @@ pub struct AppState {
     pub storage: Arc<Storage>,
     pub registry: Arc<Registry>,
     pub runner: Arc<JobRunner>,
+    /// Configuration OIDC lue au demarrage.
+    pub oidc: crate::oidc::OidcSettings,
 }
 
 /// Erreur d'API, au format de l'amont : { error, code, requestId }.
@@ -43,11 +46,25 @@ pub struct ApiError {
     pub message: String,
     /// Detail de la cause (message de validation), comme `details` en amont.
     pub details: Option<String>,
+    /// Champs additionnels de la reponse (`setting`, ...).
+    pub extra: serde_json::Map<String, Value>,
 }
 
 impl ApiError {
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        Self { status, code, message: message.into(), details: None }
+    pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+            details: None,
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    /// Ajoute un champ a la reponse d'erreur.
+    pub fn with_field(mut self, name: &str, value: Value) -> Self {
+        self.extra.insert(name.to_string(), value);
+        self
     }
     pub fn unauthorized() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "AUTH_REQUIRED", "Authentication required")
@@ -79,6 +96,7 @@ impl ApiError {
             code: "BAD_REQUEST",
             message: "Invalid settings".to_string(),
             details: Some(details),
+            extra: serde_json::Map::new(),
         }
     }
     pub fn internal(message: impl Into<String>) -> Self {
@@ -95,6 +113,9 @@ impl IntoResponse for ApiError {
         });
         if let Some(details) = &self.details {
             body["details"] = json!(details);
+        }
+        for (name, value) in &self.extra {
+            body[name] = value.clone();
         }
         (self.status, Json(body)).into_response()
     }
@@ -118,6 +139,31 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/tools/{{section}}/{{tool_id}}"), post(run_tool))
         .route(&format!("{base}/api/v1/download/{{job_id}}/{{filename}}"), get(download))
         .route(&format!("{base}/api/v1/jobs/{{job_id}}"), get(job_status))
+        // Surface applicative : preferences, reglages, fichiers, cles d'API.
+        .route(&format!("{base}/api/auth/oidc/login"), get(crate::oidc::login))
+        .route(
+            &format!("{base}/api/auth/oidc/callback"),
+            get(crate::oidc::callback),
+        )
+        .route(&format!("{base}/api/v1/config/auth"), get(app_surface::config_auth))
+        .route(&format!("{base}/api/v1/config/locale"), get(app_surface::config_locale))
+        .route(
+            &format!("{base}/api/v1/preferences"),
+            get(app_surface::get_preferences).put(app_surface::put_preferences),
+        )
+        .route(
+            &format!("{base}/api/v1/settings"),
+            get(app_surface::get_settings).put(app_surface::put_settings),
+        )
+        .route(&format!("{base}/api/v1/files"), get(app_surface::list_files))
+        .route(
+            &format!("{base}/api/v1/api-keys"),
+            get(app_surface::list_api_keys).post(app_surface::create_api_key),
+        )
+        .route(
+            &format!("{base}/api/v1/api-keys/{{id}}"),
+            axum::routing::delete(app_surface::delete_api_key),
+        )
         .with_state(state)
 }
 
@@ -140,11 +186,19 @@ fn require_user(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiEr
     let token = session_token(headers).ok_or_else(ApiError::unauthorized)?;
     auth::user_for_session(&state.db, &token)
         .or_else(|| auth::user_for_api_key(&state.db, &token))
-        .ok_or_else(ApiError::unauthorized)
+        .ok_or_else(|| {
+            // Un jeton present mais invalide n'est pas la meme erreur qu'une
+            // requete sans jeton : l'amont le dit explicitement.
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "AUTH_REQUIRED",
+                "Session expired or invalid",
+            )
+        })
 }
 
 /// Construit un en-tete Set-Cookie de session.
-fn session_cookie(state: &AppState, token: &str, max_age: i64) -> String {
+pub fn session_cookie_value(state: &AppState, token: &str, max_age: i64) -> String {
     let path = if state.cfg.base_path.is_empty() {
         "/".to_string()
     } else {
@@ -268,7 +322,7 @@ async fn login(
         .and_then(|v| v.to_str().ok())
         .map(|v| v.eq_ignore_ascii_case("https"))
         .unwrap_or(false);
-    let mut cookie = session_cookie(&state, &token, state.cfg.session_duration_secs());
+    let mut cookie = session_cookie_value(&state, &token, state.cfg.session_duration_secs());
     if secure {
         cookie.push_str("; Secure");
     }
@@ -292,7 +346,7 @@ async fn logout(
         );
     }
     let mut response = (StatusCode::OK, Json(json!({ "success": true }))).into_response();
-    let mut cookie = session_cookie(&state, "", 0);
+    let mut cookie = session_cookie_value(&state, "", 0);
     cookie.push_str("; Max-Age=0");
     if let Ok(value) = header::HeaderValue::from_str(&cookie) {
         response.headers_mut().append(header::SET_COOKIE, value);

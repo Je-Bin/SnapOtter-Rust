@@ -271,7 +271,7 @@ pub fn run_ffmpeg(args: &[String]) -> Result<String, ToolError> {
         }
         Err(err) => return Err(ToolError::failed(format!("spawn ffmpeg: {err}"))),
     };
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let _stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
     if output.status.success() {
         return Ok(stderr);

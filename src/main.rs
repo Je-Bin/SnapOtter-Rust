@@ -5,11 +5,14 @@
 //! vit dans le processus, et les outils appellent les memes binaires systeme.
 
 mod api;
+mod app_surface;
 mod auth;
 mod config;
 mod db;
 mod jobs;
+mod oidc;
 mod permissions;
+mod settings_policy;
 mod storage;
 mod tools;
 mod util;
@@ -51,12 +54,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     tokio::spawn(jobs::run_worker((*runner).clone()));
 
+    let mut oidc_settings = oidc::OidcSettings::from_env();
+    if oidc_settings.cookie_secret.is_empty() {
+        oidc_settings.cookie_secret = read_setting(&db, "cookie_secret").unwrap_or_default();
+    }
+
     let state = AppState {
         cfg: cfg.clone(),
         db,
         storage,
         registry,
         runner,
+        oidc: oidc_settings,
     };
     let app = api::router(state);
 
@@ -70,6 +79,96 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Amorce les reglages comme `ensureDefaultSettings` en amont :
+/// valeurs par defaut issues de l'environnement, regles de mot de passe,
+/// analytique, secret de cookies et identifiant d'instance.
+fn ensure_default_settings(conn: &rusqlite::Connection, cfg: &Config) {
+    let now = util::now_iso();
+
+    // Valeurs par defaut : inserees si absentes, reparees si invalides.
+    let defaults = [
+        ("defaultTheme", cfg.default_theme.clone()),
+        ("defaultLocale", cfg.default_locale.clone()),
+        ("defaultToolView", cfg.default_tool_view.clone()),
+    ];
+    for (key, value) in defaults {
+        let existing: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                rusqlite::params![key],
+                |row| row.get(0),
+            )
+            .ok();
+        match existing {
+            None => {
+                let _ = conn.execute(
+                    "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![key, value, now],
+                );
+            }
+            Some(current) => {
+                if !setting_value_is_valid(key, &current) {
+                    let _ = conn.execute(
+                        "UPDATE settings SET value = ?1, updated_at = ?2 WHERE key = ?3",
+                        rusqlite::params![value, now, key],
+                    );
+                }
+            }
+        }
+    }
+
+    // Regles de mot de passe : memes defauts que la migration amont.
+    for (key, value) in [
+        ("passwordMinLength", "8"),
+        ("passwordRequireUppercase", "true"),
+        ("passwordRequireLowercase", "true"),
+        ("passwordRequireDigit", "true"),
+    ] {
+        let _ = conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO NOTHING",
+            rusqlite::params![key, value, now],
+        );
+    }
+
+    // Analytique : la ligne n'est semee que sur une instance qui demarre
+    // avec l'analytique desactivee ; le choix de l'administrateur reste.
+    if !cfg.analytics {
+        let _ = conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES ('analyticsEnabled', 'false', ?1)
+             ON CONFLICT(key) DO NOTHING",
+            rusqlite::params![now],
+        );
+    }
+
+    // Secret de cookies : deux UUID concatenes, comme l'amont, qui ne
+    // l'ecrit dans les reglages que si l'environnement n'en fournit pas.
+    if cfg.cookie_secret.is_empty() {
+        let _ = conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES ('cookie_secret', ?1, ?2)
+             ON CONFLICT(key) DO NOTHING",
+            rusqlite::params![format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4()), now],
+        );
+    }
+
+    // Identifiant d'instance.
+    let _ = conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES ('instance_id', ?1, ?2)
+         ON CONFLICT(key) DO NOTHING",
+        rusqlite::params![uuid::Uuid::new_v4().to_string(), now],
+    );
+}
+
+/// La valeur stockee respecte-t-elle la politique de l'amont pour cette cle ?
+fn setting_value_is_valid(key: &str, value: &str) -> bool {
+    match key {
+        "defaultTheme" => matches!(value, "light" | "dark" | "system"),
+        "defaultLocale" => config::SUPPORTED_LOCALES.contains(&value),
+        "defaultToolView" => matches!(value, "sidebar" | "fullscreen"),
+        _ => true,
+    }
 }
 
 /// Amorcage : role admin integré et compte admin par defaut.
@@ -101,6 +200,8 @@ fn seed_defaults(db: &db::Db, cfg: &Config) {
         "INSERT OR IGNORE INTO teams (id, name, created_at) VALUES ('default-team-00000000', 'Default', ?1)",
         rusqlite::params![util::now_iso()],
     );
+
+    ensure_default_settings(&conn, cfg);
 
     let users: i64 = conn
         .query_row("SELECT count(*) FROM users", [], |row| row.get(0))
@@ -137,6 +238,17 @@ fn seed_defaults(db: &db::Db, cfg: &Config) {
         Ok(_) => tracing::info!("compte admin cree (username {})", cfg.default_username),
         Err(err) => tracing::error!("creation du compte admin impossible : {err}"),
     }
+}
+
+/// Lit un reglage stocke dans la base.
+fn read_setting(db: &db::Db, key: &str) -> Option<String> {
+    let conn = db.lock().ok()?;
+    conn.query_row(
+        "SELECT value FROM settings WHERE key = ?1",
+        rusqlite::params![key],
+        |row| row.get::<_, String>(0),
+    )
+    .ok()
 }
 
 #[cfg(test)]
