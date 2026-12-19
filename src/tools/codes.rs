@@ -514,13 +514,16 @@ fn annotate(
 mod tests {
     /// Le rendu du QR doit etre identique a celui de l amont : meme
     /// matrice, meme agrandissement au plus proche voisin de libvips, meme
-    /// format RVB. Le fichier de reference est produit par le script de
-    /// validation ; il est absent des depots, le test est donc ignore.
+    /// format RVB.
+    ///
+    /// Le rendu de reference est produit par sharp (le rendu de l amont) ;
+    /// absent des depots, il n est pas dans le chemin par defaut : le test
+    /// est donc ignore, sauf si la variable SNAP_QR_REFERENCE_PNG pointe
+    /// vers lui.
     #[test]
     fn le_rendu_correspond_a_sharp() {
-        let path = std::env::var("SNAP_QR_REFERENCE_PNG")
-            .unwrap_or_else(|_| "/tmp/snaptest/qr_sharp.png".to_string());
-        if !std::path::Path::new(&path).exists() {
+        let path = std::env::var("SNAP_QR_REFERENCE_PNG").unwrap_or_default();
+        if path.is_empty() || !std::path::Path::new(&path).exists() {
             return;
         }
         let grid = super::qr_matrix("SnapOtter", "M").expect("matrice");

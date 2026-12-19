@@ -1016,12 +1016,17 @@ mod tests {
     use super::{encode, Level};
 
     /// Compare l encodeur a la reference du paquet npm qrcode 1.5.4.
-    /// Le fichier de reference est produit par le script de validation ; il
-    /// est absent des depots, le test est donc ignore.
+    ///
+    /// La reference est produite par un script de validation (48 matrices
+    /// tirees du paquet npm) ; absente des depots, elle n est pas dans le
+    /// chemin par defaut : le test est donc ignore, sauf si la variable
+    /// SNAP_QR_REFERENCE pointe vers elle.
     #[test]
     fn la_matrice_correspond_a_la_reference_npm() {
-        let path = std::env::var("SNAP_QR_REFERENCE")
-            .unwrap_or_else(|_| "/tmp/snaptest/qrref/reference.json".to_string());
+        let path = std::env::var("SNAP_QR_REFERENCE").unwrap_or_default();
+        if path.is_empty() {
+            return;
+        }
         let raw = match std::fs::read_to_string(&path) {
             Ok(raw) => raw,
             Err(_) => return,
