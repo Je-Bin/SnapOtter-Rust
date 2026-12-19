@@ -1,0 +1,18 @@
+snapotter-rs
+Copyright (C) 2026 snapotter-rs contributors
+
+Ce programme est un logiciel libre : vous pouvez le redistribuer et le modifier
+dans les conditions de la licence GNU Affero General Public License v3 (AGPL-3.0),
+dont le texte integral est dans le fichier LICENSE.
+
+Derive de SnapOtter (https://github.com/snapotter-hq/SnapOtter), Copyright (C)
+2025 snapotter-hq, distribue sous licence AGPL-3.0.
+
+Le portage conserve le contrat fonctionnel et les formats de donnees de
+l'amont (routes HTTP, schema de base, format de hachage des mots de passe,
+catalogue d'outils). Conformement a l'AGPL-3.0, ce portage est distribue sous
+la meme licence et son code source est public.
+
+Composants tiers conserves ou remplaces :
+- Axum, Tokio, rusqlite, serde, scrypt, sha2, hmac (MIT / Apache-2.0)
+- crate image (MIT / Apache-2.0)

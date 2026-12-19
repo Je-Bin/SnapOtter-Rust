@@ -1,0 +1,131 @@
+# SPEC — portage Rust de SnapOtter
+
+Reference : [snapotter-hq/SnapOtter](https://github.com/snapotter-hq/SnapOtter) v2.4.0
+(AGPL-3.0), tel que deploye sur le LXC-Labo (110) en 192.168.1.8:8090.
+
+Ce document est la source de verite du portage. Chaque lot livre est verifie
+contre l'amont par le harnais (`scripts/parity/`).
+
+---
+
+## 1. Ce que fait l'amont
+
+| Element | Valeur relevee |
+|---|---|
+| Backend | Fastify 5 + Drizzle ORM + TypeScript (115 000 lignes) |
+| Base | PostgreSQL 17 + Redis 8 embarques (mode embedded) |
+| Jobs | BullMQ sur Redis |
+| Front | SPA React / Vite (139 000 lignes), build statique |
+| IA locale | sidecar Python (/opt/venv) : fond, OCR, transcription |
+| Outils | **320** (image 122, video 64, audio 58, pdf 41, fichiers 35) |
+| API | 461 chemins documentes dans openapi.yaml (+ 23 variantes i18n) |
+| Image Docker | 8,28 Go |
+| RAM mesuree | 411,9 Mio / 1,17 Gio (conteneur complet, IA inactive) |
+| Schema | 11 tables + enum job_status (pg_dump du 19/12/2026) |
+
+## 2. Cible
+
+Un seul binaire Rust :
+
+- **axum 0.8** pour le HTTP, meme routage et memes formes de reponse.
+- **SQLite** (rusqlite, WAL) au lieu de PostgreSQL + Redis.
+- **File de jobs in-process** au lieu de BullMQ ; l'etat des jobs reste dans
+  la table `jobs`, donc un redemarrage retrouve les jobs en attente.
+- **Binaires systeme** (ffmpeg, ImageMagick, qpdf, tesseract, LibreOffice)
+  appeles en sous-processus, comme l'amont le fait deja pour la plupart des
+  outils.
+- **Sidecar IA Python** conserve tel quel, en option : les modeles sont
+  trop lourds pour une reimplementation Rust credible.
+
+## 3. Contrat a respecter
+
+### 3.1 Chemins
+
+| Route | Amont | Rust |
+|---|---|---|
+| Connexion | `POST /api/auth/login` | identique |
+| Deconnexion | `POST /api/auth/logout` | identique |
+| Utilisateur | `GET /api/auth/me` | identique |
+| Sante | `GET /api/v1/health` | identique |
+| Outil | `POST /api/v1/tools/{section}/{outil}` | identique |
+| Fichier | `GET /api/v1/download/{jobId}/{fichier}` | identique |
+| Job | `GET /api/v1/jobs/{id}` | identique |
+
+`section` vaut `image | video | audio | pdf | files`, derive de la
+modalite et des entrees acceptees (regle `toolSection` de l'amont).
+
+### 3.2 Formes de reponse
+
+- Outil rapide (execution synchrone) : `200` avec
+  `{ jobId, downloadUrl, originalSize, processedSize, previewUrl?, savedFileId? }`
+  plus les champs `resultPayload` de l'outil.
+- Outil long : `202` avec
+  `{ jobId, async: true, statusUrl, progressUrl }`.
+- Erreur : `{ error, code, requestId }` avec les memes codes
+  (`AUTH_REQUIRED`, `INVALID_INPUT`, `FORBIDDEN`, ...).
+
+### 3.3 Authentification
+
+- Mot de passe : scrypt, sel hex 32 octets, cle 64 octets, stockage
+  `sel:hash`. **Format identique a l'amont** : les comptes existants
+  restent valides, aucun rehash n'est necessaire.
+- Session : jeton UUID v4 dans le cookie `snapotter-session`
+  (HttpOnly, SameSite=Strict, Path = BASE_PATH), table `sessions.id` =
+  SHA-256 hex du jeton.
+- Cle d'API : en-tete `Bearer`, recherche par prefixe SHA-256 tronque.
+- Roles et permissions : `admin` / `editor` / `user`, liste identique a
+  `apps/api/src/permissions.ts`.
+
+### 3.4 Schema de base
+
+Le schema SQLite reprend table par table le schema de production releve sur
+l'instance en service (`src/db.rs`, migration `0001_initial`). Les types
+PostgreSQL sont traduits : `jsonb` -> texte JSON, `timestamptz` -> texte
+ISO 8601, `boolean` -> entier, `bigint` -> entier.
+
+## 4. Portage des outils
+
+Chaque outil de l'amont est un module Rust : un gestionnaire qui recoit un
+contexte (entrees, reglages, repertoire de travail, rapport de progression)
+et rend un resultat (fichier, nom, type MIME, avertissements).
+
+Trois familles d'implementation :
+
+1. **Natif Rust** — geometrie et formats simples : redimensionner, recadrer,
+   pivoter, convertir, encoder/decoder du texte (base64, YAML/JSON, CSV).
+2. **Appel de binaire** — ce que l'amont fait deja : ffmpeg/ffprobe pour la
+   video et l'audio, qpdf et Ghostscript pour le PDF, ImageMagick pour
+   certains filtres, tesseract pour l'OCR, LibreOffice pour les documents.
+3. **Sidecar IA** — les outils d'IA locale appellent le meme service Python
+   que l'amont, via HTTP.
+
+Un outil dont une dependance native manque n'est pas casse : il repond avec
+une erreur propre (comme le feature bundle de l'amont).
+
+## 5. Strategie de verification
+
+1. **Parite du catalogue** : les 320 entrees du registre Rust doivent
+   correspondre a celles de l'amont (id, section, route, modality, entrees
+   acceptees, executionHint).
+2. **Parite du contrat** : pour une liste d'outils, la meme requete multipart
+   est envoyee a l'amont et au port Rust ; on compare le code HTTP, les cles
+   de la reponse et le fichier produit (dimensions, format, difference
+   pixel moyenne).
+3. **Parite du schema** : les tables et colonnes du port Rust correspondent
+   au schema de production.
+4. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
+
+## 6. Front
+
+Le front amont est une SPA React de 139 000 lignes. Deux pistes :
+
+- **(A) UI amont embarjee** — le build statique (`apps/web/dist`) est servi
+  par le serveur Rust. Identite garantie, cout negligeable en RAM, le
+  nettoyage se limite au backend. AGPL : attribution et publication du code
+  source exigees.
+- **(B) UI reecrite en Rust** — plusieurs mois de travail, aucun gain de RAM
+  (les assets statiques sont les memes), et une identite de rendu impossible
+  a garantir.
+
+Le backend est identique dans les deux cas : c'est lui qui porte 320 outils,
+461 routes, la base et la file de jobs.

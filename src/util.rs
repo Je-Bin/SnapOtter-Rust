@@ -1,0 +1,35 @@
+//! Petits utilitaires partages.
+
+use chrono::{DateTime, SecondsFormat, Utc};
+
+/// Horodatage UTC au format ISO 8601 (identique a la sortie de Date en JS).
+pub fn now_iso() -> String {
+    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// Horodatage UTC decale de quelques heures.
+pub fn iso_in(hours: i64) -> String {
+    let ts: DateTime<Utc> = Utc::now() + chrono::Duration::hours(hours);
+    ts.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// Sanitise un nom de fichier : ni chemin, ni caractere de controle.
+pub fn sanitize_filename(name: &str) -> String {
+    let base = name
+        .rsplit('/')
+        .next()
+        .unwrap_or(name)
+        .rsplit('\\')
+        .next()
+        .unwrap_or(name);
+    let cleaned: String = base
+        .chars()
+        .map(|c| if c.is_control() { '_' } else { c })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').to_string();
+    if trimmed.is_empty() {
+        "fichier".to_string()
+    } else {
+        trimmed
+    }
+}

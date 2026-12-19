@@ -1,0 +1,517 @@
+//! Routes HTTP.
+//!
+//! Les chemins et les formes de reponse reprennent ceux de l'amont :
+//! /api/auth/login, /api/auth/logout, /api/v1/tools/<section>/<outil>,
+//! /api/v1/download/<jobId>/<fichier>, /api/v1/jobs/<id>, /api/v1/health.
+
+use std::sync::Arc;
+
+use axum::extract::{Multipart, Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::auth::{self, AuthUser};
+use crate::config::Config;
+use crate::db::Db;
+use crate::jobs::{self, JobRunner};
+use crate::permissions;
+use crate::storage::Storage;
+use crate::tools::{self, registry::Registry, ToolContext};
+use crate::util;
+
+/// Nom du cookie de session, identique a l'amont.
+pub const SESSION_COOKIE: &str = "snapotter-session";
+
+/// Etat partage par tous les handlers.
+#[derive(Clone)]
+pub struct AppState {
+    pub cfg: Config,
+    pub db: Db,
+    pub storage: Arc<Storage>,
+    pub registry: Arc<Registry>,
+    pub runner: Arc<JobRunner>,
+}
+
+/// Erreur d'API, au format de l'amont : { error, code, requestId }.
+pub struct ApiError {
+    pub status: StatusCode,
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self { status, code, message: message.into() }
+    }
+    pub fn unauthorized() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "AUTH_REQUIRED", "Authentication required")
+    }
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", message)
+    }
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", message)
+    }
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "INVALID_INPUT", message)
+    }
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", message)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let body = json!({
+            "error": self.message,
+            "code": self.code,
+            "requestId": Uuid::new_v4().to_string(),
+        });
+        (self.status, Json(body)).into_response()
+    }
+}
+
+/// Construit le routeur.
+pub fn router(state: AppState) -> Router {
+    let base = state.cfg.base_path.clone();
+    Router::new()
+        .route(&format!("{base}/api/v1/health"), get(health))
+        .route(&format!("{base}/api/auth/login"), post(login))
+        .route(&format!("{base}/api/auth/logout"), post(logout))
+        .route(&format!("{base}/api/auth/me"), get(me))
+        .route(&format!("{base}/api/v1/tools"), get(tools_catalog))
+        .route(&format!("{base}/api/v1/tools/{{section}}/{{tool_id}}"), post(run_tool))
+        .route(&format!("{base}/api/v1/download/{{job_id}}/{{filename}}"), get(download))
+        .route(&format!("{base}/api/v1/jobs/{{job_id}}"), get(job_status))
+        .with_state(state)
+}
+
+/// Lit le jeton de session : cookie "snapotter-session" ou en-tete Bearer.
+pub fn session_token(headers: &HeaderMap) -> Option<String> {
+    if let Some(raw) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
+        for part in raw.split(';') {
+            if let Some((name, value)) = part.trim().split_once('=') {
+                if name == SESSION_COOKIE && !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+        }
+    }
+    auth::bearer_token(headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()))
+}
+
+/// Utilisateur associe a la requete, ou erreur 401.
+fn require_user(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
+    let token = session_token(headers).ok_or_else(ApiError::unauthorized)?;
+    auth::user_for_session(&state.db, &token)
+        .or_else(|| auth::user_for_api_key(&state.db, &token))
+        .ok_or_else(ApiError::unauthorized)
+}
+
+/// Construit un en-tete Set-Cookie de session.
+fn session_cookie(state: &AppState, token: &str, max_age: i64) -> String {
+    let path = if state.cfg.base_path.is_empty() {
+        "/".to_string()
+    } else {
+        format!("{}/", state.cfg.base_path)
+    };
+    format!(
+        "{SESSION_COOKIE}={token}; Path={path}; HttpOnly; SameSite=Strict; Max-Age={max_age}"
+    )
+}
+
+/// GET /api/v1/health : sonde de vie, publique.
+async fn health(State(state): State<AppState>) -> Json<Value> {
+    let db_ok = {
+        let conn = state.db.lock().expect("db");
+        conn.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
+            .is_ok()
+    };
+    Json(json!({
+        "status": if db_ok { "healthy" } else { "unhealthy" },
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
+/// POST /api/auth/login
+async fn login(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    if !state.cfg.auth_enabled {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "AUTH_DISABLED",
+            "Authentication is disabled",
+        ));
+    }
+    let username = body
+        .get("username")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let password = body
+        .get("password")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+
+    if username.is_empty() || password.is_empty() {
+        return Err(ApiError::bad_request("username and password are required"));
+    }
+
+    let record: Option<(String, Option<String>, String, String, i64)> = {
+        let conn = state.db.lock().expect("db");
+        conn.query_row(
+            "SELECT id, password_hash, role, team, must_change_password
+             FROM users WHERE username = ?1",
+            rusqlite::params![username],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .ok()
+    };
+
+    let Some((id, hash, role, team, must_change)) = record else {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "INVALID_CREDENTIALS",
+            "Invalid credentials",
+        ));
+    };
+    let Some(hash) = hash else {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "INVALID_CREDENTIALS",
+            "Invalid credentials",
+        ));
+    };
+    if !auth::verify_password(&password, &hash) {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "INVALID_CREDENTIALS",
+            "Invalid credentials",
+        ));
+    }
+
+    let (token, session_id) = auth::create_session_token();
+    let expires_at = util::iso_in(state.cfg.session_duration_hours);
+    {
+        let conn = state.db.lock().expect("db");
+        conn.execute(
+            "INSERT INTO sessions (id, user_id, expires_at, created_at, last_activity)
+             VALUES (?1, ?2, ?3, ?4, ?4)",
+            rusqlite::params![session_id, id, expires_at, util::now_iso()],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+
+    let payload = json!({
+        "token": token,
+        "user": {
+            "id": id,
+            "username": username,
+            "role": role,
+            "mustChangePassword": if state.cfg.skip_must_change_password { false } else { must_change != 0 },
+            "permissions": permissions::permissions_for_role(&role),
+            "teamName": team,
+        },
+        "expiresAt": expires_at,
+    });
+
+    let mut response = (StatusCode::OK, Json(payload)).into_response();
+    let secure = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.eq_ignore_ascii_case("https"))
+        .unwrap_or(false);
+    let mut cookie = session_cookie(&state, &token, state.cfg.session_duration_secs());
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    if let Ok(value) = header::HeaderValue::from_str(&cookie) {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
+    Ok(response)
+}
+
+/// POST /api/auth/logout
+async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if let Some(token) = session_token(&headers) {
+        let session_id = auth::hash_session_token(&token);
+        let conn = state.db.lock().expect("db");
+        let _ = conn.execute(
+            "DELETE FROM sessions WHERE id = ?1",
+            rusqlite::params![session_id],
+        );
+    }
+    let mut response = (StatusCode::OK, Json(json!({ "success": true }))).into_response();
+    let mut cookie = session_cookie(&state, "", 0);
+    cookie.push_str("; Max-Age=0");
+    if let Ok(value) = header::HeaderValue::from_str(&cookie) {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
+    Ok(response)
+}
+
+/// GET /api/auth/me
+async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let user = require_user(&state, &headers)?;
+    Ok(Json(json!({
+        "id": user.id,
+        "username": user.username,
+        "role": user.role,
+        "teamName": user.team,
+        "mustChangePassword": user.must_change_password,
+        "permissions": permissions::permissions_for_role(&user.role),
+    })))
+}
+
+/// GET /api/v1/tools : catalogue des outils.
+async fn tools_catalog(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    require_user(&state, &headers)?;
+    let registry = &state.registry;
+    Ok(Json(json!({
+        "sections": registry.sections,
+        "categories": registry.categories,
+        "tools": registry.tools
+            .iter()
+            .map(|t| json!({
+                "id": t.id,
+                "name": t.name,
+                "description": t.description,
+                "category": t.category,
+                "icon": t.icon,
+                "modality": t.modality,
+                "section": t.section,
+                "route": t.route,
+                "apiPath": t.api_path,
+                "acceptedInputs": t.accepted_inputs,
+                "outputModality": t.output_modality,
+                "executionHint": t.execution_hint,
+                "maxInputSizeMB": t.max_input_size_mb,
+                "shortcut": t.shortcut,
+                "disabled": t.disabled,
+                "experimental": t.experimental,
+                "keywords": t.keywords,
+            }))
+            .collect::<Vec<Value>>(),
+        "limits": registry.limits,
+    })))
+}
+
+/// POST /api/v1/tools/<section>/<outil>
+async fn run_tool(
+    State(state): State<AppState>,
+    Path((section, tool_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    let tool = state
+        .registry
+        .tool_in_section(&section, &tool_id)
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(format!("Unknown tool: {tool_id}")))?;
+    if !permissions::role_has(&user.role, "tools:use") {
+        return Err(ApiError::forbidden("Missing permission: tools:use"));
+    }
+    let Some(handler) = tools::handler(&tool.id) else {
+        return Err(ApiError::new(
+            StatusCode::NOT_IMPLEMENTED,
+            "TOOL_NOT_IMPLEMENTED",
+            format!("Tool not implemented yet: {}", tool.id),
+        ));
+    };
+
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut settings = json!({});
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::bad_request(e.to_string()))?
+    {
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "settings" {
+            let text = field
+                .text()
+                .await
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            if !text.trim().is_empty() {
+                settings = serde_json::from_str(&text)
+                    .map_err(|e| ApiError::bad_request(format!("Invalid settings: {e}")))?;
+            }
+        } else if name == "file" || name == "files" || name == "input" || name == "image" {
+            let filename = field
+                .file_name()
+                .map(|n| util::sanitize_filename(n))
+                .unwrap_or_else(|| "file".to_string());
+            let data = field
+                .bytes()
+                .await
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            files.push((filename, data.to_vec()));
+        } else {
+            let _ = field.bytes().await;
+        }
+    }
+
+    if files.is_empty() {
+        return Err(ApiError::bad_request("No file provided"));
+    }
+
+    let job_id = Uuid::new_v4().to_string();
+    let original_size: usize = files.iter().map(|(_, data)| data.len()).sum();
+
+    // Les entrees sont conservees : un job en attente les relit apres un
+    // redemarrage, et un job synchrone les expose au telechargement.
+    let mut input_refs = Vec::new();
+    for (filename, data) in &files {
+        let path = state
+            .storage
+            .write_input(&job_id, filename, data)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        input_refs.push(jobs::InputRef {
+            filename: filename.clone(),
+            path: path.to_string_lossy().to_string(),
+            size: data.len() as u64,
+        });
+    }
+
+    let inputs: Vec<tools::ToolInput> = files
+        .iter()
+        .map(|(filename, data)| tools::ToolInput {
+            filename: filename.clone(),
+            data: data.clone(),
+        })
+        .collect();
+
+    if tool.is_fast() {
+        let scratch_dir = state.cfg.workspace_dir.join(&job_id);
+        let _ = std::fs::create_dir_all(&scratch_dir);
+        let ctx = ToolContext {
+            job_id: job_id.clone(),
+            inputs,
+            settings: settings.clone(),
+            scratch_dir,
+            report: Box::new(|_percent, _stage| {}),
+        };
+        let output = handler.run(&ctx).map_err(|err| match err.kind {
+            tools::ToolErrorKind::InvalidInput => ApiError::bad_request(err.message),
+            tools::ToolErrorKind::Unsupported => ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "FEATURE_UNAVAILABLE",
+                err.message,
+            ),
+            tools::ToolErrorKind::Failed => ApiError::internal(err.message),
+        })?;
+
+        state
+            .storage
+            .write_job_output(&job_id, &output.filename, &output.data)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+
+        let outputs = json!([{
+            "name": output.filename,
+            "size": output.data.len(),
+            "contentType": output.content_type,
+        }]);
+        let _ = jobs::create_job(&state.db, &job_id, Some(&user.id), &tool.id, &settings, &input_refs);
+        let _ = jobs::finish_job(
+            &state.db,
+            &job_id,
+            jobs::STATUS_COMPLETED,
+            Some(&outputs),
+            None,
+            Some(output.data.len() as i64),
+            None,
+        );
+
+        let base = &state.cfg.base_path;
+        let download_url = format!("{base}/api/v1/download/{job_id}/{}", output.filename);
+        let mut payload = json!({
+            "jobId": job_id,
+            "downloadUrl": download_url,
+            "originalSize": original_size,
+            "processedSize": output.data.len(),
+        });
+        if output.content_type.starts_with("image/") {
+            payload["previewUrl"] = json!(download_url);
+        }
+        if let Some(extra) = output.result.as_object() {
+            for (key, value) in extra {
+                payload[key] = value.clone();
+            }
+        }
+        if !output.warnings.is_empty() {
+            payload["warnings"] = json!(output.warnings);
+        }
+        Ok((StatusCode::OK, Json(payload)).into_response())
+    } else {
+        jobs::create_job(&state.db, &job_id, Some(&user.id), &tool.id, &settings, &input_refs)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let base = state.cfg.base_path.clone();
+        Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({
+                "jobId": job_id,
+                "async": true,
+                "statusUrl": format!("{base}/api/v1/jobs/{job_id}"),
+                "progressUrl": format!("{base}/api/v1/jobs/{job_id}/progress"),
+            })),
+        )
+            .into_response())
+    }
+}
+
+/// GET /api/v1/download/<jobId>/<fichier>
+async fn download(
+    State(state): State<AppState>,
+    Path((job_id, filename)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let filename = util::sanitize_filename(&filename);
+    let data = state
+        .storage
+        .read_job_output(&job_id, &filename)
+        .map_err(|_| ApiError::not_found("File not found"))?;
+    let content_type = mime_guess::from_path(&filename)
+        .first_raw()
+        .unwrap_or("application/octet-stream")
+        .to_string();
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, content_type)],
+        data,
+    )
+        .into_response())
+}
+
+/// GET /api/v1/jobs/<id>
+async fn job_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(job_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    require_user(&state, &headers)?;
+    jobs::job_state(&state.db, &job_id)
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("Job not found"))
+}

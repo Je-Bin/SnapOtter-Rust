@@ -1,0 +1,297 @@
+//! File d'attente de jobs, dans le processus.
+//!
+//! L'amont utilise BullMQ sur Redis ; le port Rust execute les jobs longs
+//! dans une file in-process. L'etat reste dans la table jobs, donc un
+//! redemarrage retrouve les jobs en attente et le client peut interroger
+//! l'etat par la meme URL.
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use crate::db::Db;
+use crate::storage::Storage;
+use crate::tools::{self, ToolContext, ToolError, ToolErrorKind};
+use crate::util;
+
+/// Statuts d'un job, comme l'enum upstream.
+pub const STATUS_QUEUED: &str = "queued";
+pub const STATUS_PROCESSING: &str = "processing";
+pub const STATUS_COMPLETED: &str = "completed";
+pub const STATUS_FAILED: &str = "failed";
+pub const STATUS_CANCELED: &str = "canceled";
+
+/// Description d'un fichier d'entree conserve pour un job.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct InputRef {
+    pub filename: String,
+    pub path: String,
+    pub size: u64,
+}
+
+/// Dependances du worker.
+#[derive(Clone)]
+pub struct JobRunner {
+    pub db: Db,
+    pub storage: Arc<Storage>,
+    pub scratch_root: std::path::PathBuf,
+    pub concurrent: usize,
+}
+
+/// Cree la ligne de job pour une execution.
+pub fn create_job(
+    db: &Db,
+    job_id: &str,
+    user_id: Option<&str>,
+    tool_id: &str,
+    settings: &Value,
+    inputs: &[InputRef],
+) -> rusqlite::Result<()> {
+    let inputs_json = serde_json::to_string(inputs).unwrap_or_else(|_| "[]".to_string());
+    let settings_json = serde_json::to_string(settings).unwrap_or_else(|_| "{}".to_string());
+    let conn = db.lock().expect("db");
+    conn.execute(
+        "INSERT INTO jobs (id, type, status, settings, created_at, user_id, tool_id, input_refs)
+         VALUES (?1, 'tool', ?2, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![
+            job_id,
+            STATUS_QUEUED,
+            settings_json,
+            util::now_iso(),
+            user_id,
+            tool_id,
+            inputs_json
+        ],
+    )?;
+    Ok(())
+}
+
+/// Marque un job comme termine.
+pub fn finish_job(
+    db: &Db,
+    job_id: &str,
+    status: &str,
+    outputs: Option<&Value>,
+    error: Option<&Value>,
+    bytes_out: Option<i64>,
+    duration_ms: Option<i64>,
+) -> rusqlite::Result<()> {
+    let conn = db.lock().expect("db");
+    conn.execute(
+        "UPDATE jobs SET status = ?2, completed_at = ?3, output_refs = ?4, error = ?5,
+         bytes_out = ?6, duration_ms = ?7 WHERE id = ?1",
+        rusqlite::params![
+            job_id,
+            status,
+            util::now_iso(),
+            outputs.map(|v| v.to_string()),
+            error.map(|v| v.to_string()),
+            bytes_out,
+            duration_ms
+        ],
+    )?;
+    Ok(())
+}
+
+/// Etat d'un job, pour la route /api/v1/jobs/<id>.
+pub fn job_state(db: &Db, job_id: &str) -> Option<Value> {
+    let conn = db.lock().ok()?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, type, status, tool_id, created_at, completed_at, output_refs, error,
+             bytes_in, bytes_out, duration_ms, progress
+             FROM jobs WHERE id = ?1",
+        )
+        .ok()?;
+    let mut rows = stmt.query(rusqlite::params![job_id]).ok()?;
+    let row = rows.next().ok()??;
+    let output_refs: Option<String> = row.get(6).ok()?;
+    let error: Option<String> = row.get(7).ok()?;
+    let progress: Option<String> = row.get(11).ok()?;
+    Some(json!({
+        "id": row.get::<_, String>(0).ok()?,
+        "type": row.get::<_, String>(1).ok()?,
+        "status": row.get::<_, String>(2).ok()?,
+        "toolId": row.get::<_, Option<String>>(3).ok()?,
+        "createdAt": row.get::<_, String>(4).ok()?,
+        "completedAt": row.get::<_, Option<String>>(5).ok()?,
+        "outputs": output_refs
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .unwrap_or(Value::Array(Vec::new())),
+        "error": error
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok()),
+        "bytesIn": row.get::<_, Option<i64>>(8).ok()?,
+        "bytesOut": row.get::<_, Option<i64>>(9).ok()?,
+        "durationMs": row.get::<_, Option<i64>>(10).ok()?,
+        "progress": progress
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok()),
+    }))
+}
+
+/// Recupere la liste des jobs en attente.
+fn queued_jobs(db: &Db, limit: usize) -> Vec<(String, String, Option<String>)> {
+    let conn = match db.lock() {
+        Ok(c) => c,
+        Err(_) => return Vec::new(),
+    };
+    let mut stmt = match conn
+        .prepare("SELECT id, tool_id, settings FROM jobs WHERE status = ?1 ORDER BY created_at LIMIT ?2")
+    {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    let rows = stmt
+        .query_map(rusqlite::params![STATUS_QUEUED, limit as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map(|it| it.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    rows
+}
+
+/// Lance la boucle de travail : prend les jobs en attente et les execute.
+pub async fn run_worker(runner: JobRunner) {
+    let runner = Arc::new(runner);
+    loop {
+        let pending = queued_jobs(&runner.db, runner.concurrent);
+        if pending.is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            continue;
+        }
+        for (job_id, tool_id, settings_json) in pending {
+            let _ = execute_job(&runner, &job_id, Some(tool_id.as_str()), settings_json).await;
+        }
+    }
+}
+
+/// Execute un job en attente.
+async fn execute_job(
+    runner: &JobRunner,
+    job_id: &str,
+    tool_id: Option<&str>,
+    settings_json: Option<String>,
+) -> Result<(), ToolError> {
+    let Some(tool_id) = tool_id else {
+        let _ = finish_job(
+            &runner.db,
+            job_id,
+            STATUS_FAILED,
+            None,
+            Some(&json!({"message": "job sans outil"})),
+            None,
+            None,
+        );
+        return Ok(());
+    };
+    let Some(handler) = tools::handler(tool_id) else {
+        let _ = finish_job(
+            &runner.db,
+            job_id,
+            STATUS_FAILED,
+            None,
+            Some(&json!({"message": format!("outil non implemente: {tool_id}")})),
+            None,
+            None,
+        );
+        return Ok(());
+    };
+
+    let started = std::time::Instant::now();
+    {
+        let conn = runner.db.lock().expect("db");
+        let _ = conn.execute(
+            "UPDATE jobs SET status = ?2, started_at = ?3 WHERE id = ?1",
+            rusqlite::params![job_id, STATUS_PROCESSING, util::now_iso()],
+        );
+    }
+
+    let settings: Value = settings_json
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_else(|| json!({}));
+    let inputs = load_inputs(runner, job_id);
+    let scratch_dir = runner.scratch_root.join(job_id);
+    let _ = std::fs::create_dir_all(&scratch_dir);
+
+    let ctx = ToolContext {
+        job_id: job_id.to_string(),
+        inputs,
+        settings,
+        scratch_dir,
+        report: Box::new(|_percent, _stage| {}),
+    };
+
+    match handler.run(&ctx) {
+        Ok(output) => {
+            let stored = runner
+                .storage
+                .write_job_output(job_id, &output.filename, &output.data)
+                .map_err(|e| ToolError::failed(e.to_string()))?;
+            let outputs = json!([{
+                "name": output.filename,
+                "path": stored.to_string_lossy(),
+                "size": output.data.len(),
+                "contentType": output.content_type,
+            }]);
+            let _ = finish_job(
+                &runner.db,
+                job_id,
+                STATUS_COMPLETED,
+                Some(&outputs),
+                None,
+                Some(output.data.len() as i64),
+                Some(started.elapsed().as_millis() as i64),
+            );
+        }
+        Err(err) => {
+            let status = match err.kind {
+                ToolErrorKind::InvalidInput => STATUS_FAILED,
+                _ => STATUS_FAILED,
+            };
+            let _ = finish_job(
+                &runner.db,
+                job_id,
+                status,
+                None,
+                Some(&json!({"message": err.message})),
+                None,
+                Some(started.elapsed().as_millis() as i64),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Recharge les fichiers d'entree d'un job depuis le disque.
+fn load_inputs(runner: &JobRunner, job_id: &str) -> Vec<crate::tools::ToolInput> {
+    let conn = match runner.db.lock() {
+        Ok(c) => c,
+        Err(_) => return Vec::new(),
+    };
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT input_refs FROM jobs WHERE id = ?1",
+            rusqlite::params![job_id],
+            |row| row.get(0),
+        )
+        .ok();
+    drop(conn);
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&raw) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let filename = item.get("filename")?.as_str()?.to_string();
+            let path = item.get("path")?.as_str()?.to_string();
+            let data = std::fs::read(&path).ok()?;
+            Some(crate::tools::ToolInput { filename, data })
+        })
+        .collect()
+}
