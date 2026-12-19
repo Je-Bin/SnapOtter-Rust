@@ -183,6 +183,12 @@ async fn feature_gate(
 /// Lit un corps JSON sans exiger l en-tete de type de contenu : l amont
 /// accepte un corps sans content-type et repond 400 quand il est illisible.
 pub(crate) fn parse_json_body(body: &axum::body::Bytes) -> Result<Value, ApiError> {
+    if body.is_empty() {
+        // Un corps vide est un reglage manquant, pas un corps illisible.
+        let mut error = ApiError::bad_request("Invalid settings");
+        error.details = Some("Required".to_string());
+        return Err(error);
+    }
     serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Invalid request body"))
 }
 /// Construit le routeur.
@@ -1139,8 +1145,9 @@ async fn run_json_file_tool(
 async fn json_base64(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
+    let body = parse_json_body(&body)?;
     run_json_tool(state, headers, "base64", body).await
 }
 
@@ -1148,8 +1155,9 @@ async fn json_base64(
 async fn json_aspect_ratio(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
+    let body = parse_json_body(&body)?;
     run_json_tool(state, headers, "aspect-ratio-calculator", body).await
 }
 
@@ -1157,8 +1165,9 @@ async fn json_aspect_ratio(
 async fn json_proportion(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
+    let body = parse_json_body(&body)?;
     run_json_tool(state, headers, "proportion-calculator", body).await
 }
 
@@ -1166,8 +1175,9 @@ async fn json_proportion(
 async fn json_convert_case(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
+    let body = parse_json_body(&body)?;
     run_json_tool(state, headers, "convert-case", body).await
 }
 
