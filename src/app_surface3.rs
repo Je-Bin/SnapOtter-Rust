@@ -73,7 +73,7 @@ pub async fn popular_tools() -> Response {
 pub async fn openapi_spec() -> Response {
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, "application/yaml")],
+        [(header::CONTENT_TYPE, "text/yaml; charset=utf-8")],
         OPENAPI_YAML,
     )
         .into_response()

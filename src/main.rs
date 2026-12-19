@@ -73,7 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         storage,
         registry,
         runner,
-        limiter: std::sync::Arc::new(security::RateLimiter::new(cfg.rate_limit_per_min)),
+        limiter: std::sync::Arc::new(security::RateLimiter::new()),
         oidc: oidc_settings,
     };
     let app = api::router(state);

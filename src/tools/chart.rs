@@ -601,6 +601,22 @@ impl ToolHandler for ChartMaker {
                     .trim(),
             ));
         }
+        // Le PNG de l amont garde un canal alpha (sharp rend toujours en
+        // RGBA) : le port fait de meme, que le rasteriseur l'ait ecrit en
+        // RVB ou en RGBA.
+        let data = match data {
+            Some(bytes) => {
+                let rendered = image::load_from_memory(&bytes).map_err(|e| {
+                    ToolError::unprocessable("Chart rendering failed", e.to_string())
+                })?;
+                let mut encoded = Vec::new();
+                image::DynamicImage::ImageRgba8(rendered.to_rgba8())
+                    .write_to(&mut std::io::Cursor::new(&mut encoded), image::ImageFormat::Png)
+                    .map_err(|e| ToolError::failed(e.to_string()))?;
+                Some(encoded)
+            }
+            None => None,
+        };
 
         let base = super::image_ops2::base_name_pub(&input.filename);
         let mut result = Value::Null;

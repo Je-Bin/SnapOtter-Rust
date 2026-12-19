@@ -454,11 +454,14 @@ reponses les en-tetes `x-request-id`, `X-Content-Type-Options`,
 `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`,
 `Permissions-Policy`, `Strict-Transport-Security` et
 `Content-Security-Policy` (la CSP de `apps/api/src/lib/csp.ts`, avec la
-variante « docs » quand le chemin commence par `/api/docs`). Les requetes
-`/api/` sont comptees par adresse IP : `RATE_LIMIT_PER_MIN` (1000 par
-defaut) fixe le plafond de la minute, et les reponses portent
-`x-ratelimit-limit`, `x-ratelimit-remaining` et `x-ratelimit-reset` ;
-au-dela, la reponse est 429 `RATE_LIMITED`.
+variante « docs » quand le chemin commence par `/api/docs`). Comme l amont, le
+limiteur n est pas global : seules les routes qui declarent une limite en
+portent les en-tetes `x-ratelimit-limit`, `x-ratelimit-remaining` et
+`x-ratelimit-reset` (au-dela, la reponse est 429 `RATE_LIMITED`). Les
+plafonds sont ceux de l amont : les routes d outil utilisent
+`RATE_LIMIT_PER_MIN` (1000 par defaut), les routes de fichiers et de
+pipelines 60 par minute, la recherche d URL 200 par heure, la connexion
+`LOGIN_ATTEMPT_LIMIT` (30 dans l image amont).
 
 **L authentification precede le routage.** Le hook d authentisation de
 l amont s execute avant la resolution des routes : une requete non

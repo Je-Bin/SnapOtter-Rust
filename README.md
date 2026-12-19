@@ -48,10 +48,12 @@ l outil demande.
 Comme l'amont, le port pose sur **toutes** les reponses les en-tetes de
 securite (CSP, HSTS, `X-Frame-Options`, `X-Content-Type-Options`,
 `X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy`) et un
-identifiant `x-request-id` repris dans le corps des erreurs. Les requetes
-`/api/` sont comptees par adresse IP : `RATE_LIMIT_PER_MIN` (1000 par
-defaut, 0 pour illimite) fixe le plafond, et les reponses portent
-`x-ratelimit-limit`, `x-ratelimit-remaining` et `x-ratelimit-reset`.
+identifiant `x-request-id` repris dans le corps des erreurs. Comme l amont, seules les routes qui declarent une limite en portent les
+en-tetes `x-ratelimit-limit`, `x-ratelimit-remaining` et
+`x-ratelimit-reset` : les routes d outil (`RATE_LIMIT_PER_MIN`, 1000 par
+defaut, 0 pour illimite), les routes de fichiers et de pipelines (60 par
+minute), la recherche d URL (200 par heure) et la connexion
+(`LOGIN_ATTEMPT_LIMIT`, 30).
 
 L'authentification precede le routage, comme en amont : toute route
 `/api/*` qui n'est pas publique (`/api/v1/health`, `/api/v1/config/`,

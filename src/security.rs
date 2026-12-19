@@ -111,53 +111,55 @@ pub struct RateStatus {
 /// Limite de debit par adresse IP, comme @fastify/rate-limit.
 #[derive(Debug)]
 pub struct RateLimiter {
-    max: u32,
-    buckets: Mutex<HashMap<String, (Instant, u32)>>,
+    buckets: Mutex<HashMap<String, (Instant, u32, u32)>>,
 }
 
 impl RateLimiter {
-    /// La limite a zero vaut « illimite », comme `rateLimitMax` en amont.
-    pub fn new(max: u32) -> Self {
-        let max = if max == 0 { UNLIMITED_MAX } else { max };
+    /// Le limiteur ; chaque route fournit son propre plafond et sa fenetre.
+    pub fn new() -> Self {
         Self {
-            max,
             buckets: Mutex::new(HashMap::new()),
         }
     }
 
-    /// Le plafond applique, en requetes par minute.
-    pub fn max(&self) -> u32 {
-        self.max
-    }
-
-    /// Compte une requete et renvoie l'etat de la limite, ou None quand la
+    /// Compte une requete et renvoie l etat de la limite, ou None quand la
     /// limite est atteinte.
-    pub fn check(&self, key: &str) -> Option<RateStatus> {
+    ///
+    /// Chaque route a son propre plafond et sa propre fenetre : l amont
+    /// declare ces limites route par route.
+    pub fn check(&self, key: &str, max: u32, window: Duration) -> Option<RateStatus> {
         let mut buckets = match self.buckets.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
         let now = Instant::now();
         // Les fenetres expirees sont retirees : la table ne grossit pas.
-        buckets.retain(|_, (started, _)| now.duration_since(*started) < WINDOW);
-        let entry = buckets.entry(key.to_string()).or_insert((now, 0));
-        if now.duration_since(entry.0) >= WINDOW {
+        buckets.retain(|_, (started, _, _)| now.duration_since(*started) < window);
+        let bucket_key = format!("{key}|{max}|{}", window.as_secs());
+        let entry = buckets.entry(bucket_key).or_insert((now, max, 0u32));
+        if now.duration_since(entry.0) >= window {
             entry.0 = now;
-            entry.1 = 0;
+            entry.2 = 0;
         }
-        entry.1 += 1;
-        let count = entry.1;
-        let reset = WINDOW
+        entry.2 += 1;
+        let count = entry.2;
+        let reset = window
             .as_secs()
             .saturating_sub(now.duration_since(entry.0).as_secs())
             .max(1);
-        if count > self.max {
+        if count > max {
             return None;
         }
         Some(RateStatus {
-            limit: self.max,
-            remaining: self.max - count,
+            limit: max,
+            remaining: max - count,
             reset,
         })
+    }
+}
+
+impl Default for RateLimiter {
+    fn default() -> Self {
+        Self::new()
     }
 }

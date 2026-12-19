@@ -48,6 +48,9 @@ pub struct Config {
     pub log_level: String,
     /// Requetes /api/ par minute et par adresse IP ; 0 signifie illimite.
     pub rate_limit_per_min: u32,
+    /// Tentatives de connexion par minute et par adresse IP ; 0 signifie
+    /// illimite (30 dans l image amont).
+    pub login_attempt_limit: u32,
 }
 
 fn env_string(key: &str, fallback: &str) -> String {
@@ -140,6 +143,7 @@ impl Config {
             cookie_secret: env_string("COOKIE_SECRET", ""),
             log_level: env_string("LOG_LEVEL", "info"),
             rate_limit_per_min: env_number("RATE_LIMIT_PER_MIN", 1000),
+            login_attempt_limit: env_number("LOGIN_ATTEMPT_LIMIT", 30),
         }
     }
 

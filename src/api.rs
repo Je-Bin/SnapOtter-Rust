@@ -5,6 +5,7 @@
 //! /api/v1/download/<jobId>/<fichier>, /api/v1/jobs/<id>, /api/v1/health.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{ConnectInfo, Multipart, Path, Request, State};
 use axum::middleware::Next;
@@ -426,6 +427,52 @@ fn rate_limited_response(request_id: &str, status: &security::RateStatus) -> Res
     response
 }
 
+/// La limite de debit d une route, comme l amont.
+///
+/// Le plugin @fastify/rate-limit n est pas global : seules les routes qui
+/// declarent une limite en portent les en-tetes. Les routes d outil
+/// utilisent RATE_LIMIT_PER_MIN, les routes de fichiers et de pipelines 60
+/// par minute, la recherche d URL 200 par heure, la connexion
+/// LOGIN_ATTEMPT_LIMIT.
+fn rate_limit_of(
+    path: &str,
+    method: &axum::http::Method,
+    cfg: &Config,
+) -> Option<(u32, Duration)> {
+    let illimite = 50_000u32;
+    let minute = Duration::from_secs(60);
+    if path.starts_with("/api/v1/tools/") {
+        let max = if cfg.rate_limit_per_min == 0 {
+            illimite
+        } else {
+            cfg.rate_limit_per_min
+        };
+        return Some((max, minute));
+    }
+    match path {
+        "/api/v1/upload"
+        | "/api/v1/files/upload"
+        | "/api/v1/files/download"
+        | "/api/v1/pipeline/execute"
+        | "/api/v1/pipeline/save"
+        | "/api/v1/preview/generate"
+        | "/api/v1/docs"
+        | "/api/v1/openapi.yaml"
+        | "/api/v1/openapi.json" => Some((60, minute)),
+        "/api/v1/files" if method == axum::http::Method::DELETE => Some((60, minute)),
+        "/api/v1/fetch-urls" => Some((200, Duration::from_secs(3600))),
+        "/api/auth/login" => {
+            let max = if cfg.login_attempt_limit == 0 {
+                illimite
+            } else {
+                cfg.login_attempt_limit
+            };
+            Some((max, minute))
+        }
+        _ => None,
+    }
+}
+
 /// Premiere couche de l amont : identifiant de requete, limite de debit et
 /// en-tetes de securite. Ces en-tetes sont poses sur toutes les reponses,
 /// y compris celles du repli statique.
@@ -443,37 +490,48 @@ async fn security_gate(
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     let path = request.uri().path().to_string();
     let relative = relative_path(&state.cfg.base_path, &path);
-    // La limite de debit ne compte que les routes /api/, comme l amont.
-    let mut response = if relative.starts_with("/api/") {
-        let key = request
-            .extensions()
-            .get::<ConnectInfo<std::net::SocketAddr>>()
-            .map(|ConnectInfo(addr)| addr.ip().to_string())
-            .unwrap_or_else(|| "inconnu".to_string());
-        match state.limiter.check(&key) {
-            Some(status) => {
-                let mut response = security::REQUEST_ID
-                    .scope(request_id.clone(), next.run(request))
-                    .await;
-                set_rate_limit_headers(response.headers_mut(), &status);
-                response
-            }
-            None => {
-                let status = security::RateStatus {
-                    limit: state.limiter.max(),
-                    remaining: 0,
-                    reset: 60,
-                };
-                let mut response = rate_limited_response(&request_id, &status);
-                set_rate_limit_headers(response.headers_mut(), &status);
-                response
+    // La limite de debit ne s applique qu aux routes qui en declarent une,
+    // comme l amont : le plugin n est pas global.
+    let mut response = match rate_limit_of(&relative, request.method(), &state.cfg) {
+        Some((max, window)) => {
+            let key = request
+                .extensions()
+                .get::<ConnectInfo<std::net::SocketAddr>>()
+                .map(|ConnectInfo(addr)| addr.ip().to_string())
+                .unwrap_or_else(|| "inconnu".to_string());
+            match state.limiter.check(&key, max, window) {
+                Some(status) => {
+                    let mut response = security::REQUEST_ID
+                        .scope(request_id.clone(), next.run(request))
+                        .await;
+                    set_rate_limit_headers(response.headers_mut(), &status);
+                    response
+                }
+                None => {
+                    let status = security::RateStatus {
+                        limit: max,
+                        remaining: 0,
+                        reset: window.as_secs(),
+                    };
+                    let mut response = rate_limited_response(&request_id, &status);
+                    set_rate_limit_headers(response.headers_mut(), &status);
+                    response
+                }
             }
         }
-    } else {
-        security::REQUEST_ID
-            .scope(request_id.clone(), next.run(request))
-            .await
+        None => {
+            security::REQUEST_ID
+                .scope(request_id.clone(), next.run(request))
+                .await
+        }
     };
+    // Les reponses JSON portent le charset, comme en amont.
+    if let Some(content_type) = response.headers_mut().get_mut(header::CONTENT_TYPE) {
+        let value = content_type.to_str().unwrap_or_default().to_string();
+        if value == "application/json" {
+            *content_type = HeaderValue::from_static("application/json; charset=utf-8");
+        }
+    }
     security::apply_security_headers(&mut response, &request_id, relative.starts_with("/api/docs"));
     response
 }
