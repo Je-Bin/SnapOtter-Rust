@@ -427,13 +427,45 @@ fn rate_limited_response(request_id: &str, status: &security::RateStatus) -> Res
     response
 }
 
+/// Les prefixes de routes que l amont sert.
+///
+/// Une requete sur une route qui n existe pas ne porte pas les en-tetes de
+/// debit : le plugin de l amont ne s applique qu aux routes declarees.
+fn known_api_path(path: &str) -> bool {
+    const PREFIXES: [&str; 24] = [
+        "/api/v1/health",
+        "/api/v1/readyz",
+        "/api/v1/config/",
+        "/api/v1/metrics",
+        "/api/v1/audit-log",
+        "/api/v1/admin/",
+        "/api/v1/meme-templates/",
+        "/api/v1/scim/",
+        "/api/v1/files",
+        "/api/v1/pipeline",
+        "/api/v1/settings",
+        "/api/v1/preferences",
+        "/api/v1/api-keys",
+        "/api/v1/openapi.",
+        "/api/v1/feedback",
+        "/api/v1/preview",
+        "/api/v1/upload",
+        "/api/v1/download/",
+        "/api/v1/jobs/",
+        "/api/v1/features",
+        "/api/v1/shares/",
+        "/api/v1/docs",
+        "/api/v1/tools/",
+        "/api/auth/",
+    ];
+    PREFIXES.iter().any(|prefix| path.starts_with(prefix))
+}
+
 /// La limite de debit d une route, comme l amont.
 ///
-/// Le plugin @fastify/rate-limit n est pas global : seules les routes qui
-/// declarent une limite en portent les en-tetes. Les routes d outil
-/// utilisent RATE_LIMIT_PER_MIN, les routes de fichiers et de pipelines 60
-/// par minute, la recherche d URL 200 par heure, la connexion
-/// LOGIN_ATTEMPT_LIMIT.
+/// Le plugin @fastify/rate-limit porte un plafond par route (celui de
+/// RATE_LIMIT_PER_MIN par defaut) et une methode : une requete dont la
+/// methode ne correspond pas a la route ne porte pas les en-tetes.
 fn rate_limit_of(
     path: &str,
     method: &axum::http::Method,
@@ -441,36 +473,59 @@ fn rate_limit_of(
 ) -> Option<(u32, Duration)> {
     let illimite = 50_000u32;
     let minute = Duration::from_secs(60);
+    let general = if cfg.rate_limit_per_min == 0 {
+        illimite
+    } else {
+        cfg.rate_limit_per_min
+    };
+    let post = method == axum::http::Method::POST;
+    let get = method == axum::http::Method::GET;
+
+    // Les outils populaires : GET, plafond general.
+    if path == "/api/v1/tools/popular" {
+        return if get { Some((general, minute)) } else { None };
+    }
+    // Les routes d outil : POST seulement.
     if path.starts_with("/api/v1/tools/") {
-        let max = if cfg.rate_limit_per_min == 0 {
-            illimite
-        } else {
-            cfg.rate_limit_per_min
-        };
-        return Some((max, minute));
+        return if post { Some((general, minute)) } else { None };
     }
-    match path {
-        "/api/v1/upload"
-        | "/api/v1/files/upload"
-        | "/api/v1/files/download"
-        | "/api/v1/pipeline/execute"
-        | "/api/v1/pipeline/save"
-        | "/api/v1/preview/generate"
-        | "/api/v1/docs"
-        | "/api/v1/openapi.yaml"
-        | "/api/v1/openapi.json" => Some((60, minute)),
-        "/api/v1/files" if method == axum::http::Method::DELETE => Some((60, minute)),
-        "/api/v1/fetch-urls" => Some((200, Duration::from_secs(3600))),
-        "/api/auth/login" => {
-            let max = if cfg.login_attempt_limit == 0 {
-                illimite
-            } else {
-                cfg.login_attempt_limit
-            };
-            Some((max, minute))
+    // Les routes a plafond propre.
+    if post {
+        match path {
+            "/api/v1/pipeline/save"
+            | "/api/v1/pipeline/execute"
+            | "/api/v1/files/upload"
+            | "/api/v1/upload"
+            | "/api/v1/files/download" => return Some((60, minute)),
+            "/api/v1/fetch-urls" => return Some((200, Duration::from_secs(3600))),
+            "/api/auth/login" => {
+                let max = if cfg.login_attempt_limit == 0 {
+                    illimite
+                } else {
+                    cfg.login_attempt_limit
+                };
+                return Some((max, minute));
+            }
+            _ => {}
         }
-        _ => None,
     }
+    if get {
+        match path {
+            "/api/v1/openapi.yaml" | "/api/v1/openapi.json" => return Some((60, minute)),
+            "/api/v1/files" | "/api/v1/pipeline/list" | "/api/v1/settings" => {
+                return Some((300, minute))
+            }
+            _ => {}
+        }
+    }
+    if method == axum::http::Method::DELETE && path == "/api/v1/files" {
+        return Some((60, minute));
+    }
+    // Les autres routes existantes portent le plafond general.
+    if known_api_path(path) {
+        return Some((general, minute));
+    }
+    None
 }
 
 /// Premiere couche de l amont : identifiant de requete, limite de debit et
@@ -619,7 +674,6 @@ pub fn router(state: AppState) -> Router {
             &format!("{base}/api/auth/users/{{id}}/reset-password"),
             post(crate::users::reset_password),
         )
-        .route(&format!("{base}/api/v1/tools"), get(tools_catalog))
         .route(&format!("{base}/api/v1/tools/files/base64"), post(json_base64))
         .route(&format!("{base}/api/v1/tools/files/convert-case"), post(json_convert_case))
         .route(
@@ -1016,41 +1070,6 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Va
     })))
 }
 
-/// GET /api/v1/tools : catalogue des outils.
-async fn tools_catalog(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    require_user(&state, &headers)?;
-    let registry = &state.registry;
-    Ok(Json(json!({
-        "sections": registry.sections,
-        "categories": registry.categories,
-        "tools": registry.tools
-            .iter()
-            .map(|t| json!({
-                "id": t.id,
-                "name": t.name,
-                "description": t.description,
-                "category": t.category,
-                "icon": t.icon,
-                "modality": t.modality,
-                "section": t.section,
-                "route": t.route,
-                "apiPath": t.api_path,
-                "acceptedInputs": t.accepted_inputs,
-                "outputModality": t.output_modality,
-                "executionHint": t.execution_hint,
-                "maxInputSizeMB": t.max_input_size_mb,
-                "shortcut": t.shortcut,
-                "disabled": t.disabled,
-                "experimental": t.experimental,
-                "keywords": t.keywords,
-            }))
-            .collect::<Vec<Value>>(),
-        "limits": registry.limits,
-    })))
-}
 
 /// POST /api/v1/tools/<section>/<outil>
 async fn run_tool(

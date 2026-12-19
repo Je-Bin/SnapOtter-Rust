@@ -164,7 +164,7 @@ proches (difference de rendu) et 2 different par le moteur employe.
 | ocr (image) | Tesseract, deux familles de langues comparees (latin et CJK) | Tesseract, memes deux familles comparees | **identique** : l amont ne se fie pas a la detection de script de Tesseract, qui echoue sous dix caracteres, mais compare les deux lectures |
 | video-speed | ffmpeg 8.1.2 | ffmpeg 8.1.4 | **identique** : le port embarque la meme serie de ffmpeg que l amont |
 | beautify | sharp + SVG | crate image + ImageMagick | fond, marge et angle conformes, ombre et anticrenelage differents |
-| chart-maker (barres, secteurs) | SVG + sharp (librsvg) | SVG + ImageMagick (librsvg) | memes donnees, meme geometrie, rendu de police different |
+| chart-maker (barres, secteurs) | SVG + sharp (librsvg) | SVG + rsvg-convert (librsvg) | memes donnees, meme geometrie, meme moteur : le fond et la police concordent |
 | meme-generator | contours SVG | ImageMagick | **identique** : meme mise en page, meme rendu des lettres |
 | qr-generate | npm qrcode | encodeur Rust (meme algorithme) | **identique** : meme decoupage en segments, meme version, meme masque, meme agrandissement au plus proche voisin ; les pixels sont les memes |
 

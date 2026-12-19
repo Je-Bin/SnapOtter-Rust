@@ -19,7 +19,7 @@ l outil demande.
 | Lot | Contenu | Etat |
 |---|---|---|
 | 0 — Socle | Cargo, axum, SQLite (schema de production), config alignee sur l'amont, scrypt, sessions, roles | **livre** |
-| 1 — Contrat | /api/auth/*, /api/v1/health, /api/v1/tools (catalogue 303 outils), /api/v1/tools/{section}/{outil}, /api/v1/download/*, /api/v1/jobs/* | **livre** |
+| 1 — Contrat | /api/auth/*, /api/v1/health, /api/v1/tools/{section}/{outil}, /api/v1/download/*, /api/v1/jobs/* | **livre** |
 | 2 — Moteur d'outils | Cadre d'execution, DSL de validation zod-compatible, sorties multiples, file de jobs in-process | **livre** |
 | 3 — Outils image | resize, convert, crop, rotate, grayscale, compress, adjust-colors (12 reglages), optimize-for-web, border, circle-crop, rounded-crop, pixelate, vignette, duotone, lqip-placeholder, color-blindness, replace-color, sharpening, strip-metadata, info, color-palette, histogram, image-pad, optimize-svg, vectorize, text-overlay, watermark-text, split, compare, bulk-rename, sprite-sheet, find-duplicates, favicon | **livre** (31/303) |
 | 4 — Outils data / fichiers | base64, convert-case, csv-json, yaml-json, merge-csvs, create-zip, extract-zip, merge-text | **livre** (8/303) |
