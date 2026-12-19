@@ -220,6 +220,14 @@ d'images en archive ZIP.
 Le canevas de padding est calcule comme en amont : la plus grande
 dimension est respectee et les deux cotes sont rendues paires.
 
+### Outils de donnees et de metadonnees
+
+`split-csv` decoupe un CSV en morceaux ZIP (en-tete repete ou non),
+`pdf-to-text` extrait la couche texte d'un PDF — le saut de page de poppler
+est rendu par une ligne vide, comme l'amont —, `pdf-metadata` ecrit ou
+efface les metadonnees d'un PDF puis les relit, et
+`proportion-calculator` resout une regle de trois (contrat JSON).
+
 ### Extraction de texte (OCR)
 
 `ocr` et `ocr-pdf` sont portes avec Tesseract, comme le niveau rapide de

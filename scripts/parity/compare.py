@@ -956,6 +956,16 @@ def main():
     compare_tool("image", "histogram", {}, jpg_sample, "image/histogram")
     compare_tool("image", "ocr", {"language": "auto"}, jpg_sample, "image/ocr")
     compare_tool("pdf", "ocr-pdf", {"language": "auto"}, pdf_sample, "pdf/ocr-pdf")
+    compare_tool("pdf", "pdf-to-text", {}, pdf_sample, "pdf/pdf-to-text")
+    compare_tool("pdf", "pdf-metadata", {"title": "Rapport", "author": "SnapOtter"},
+                 pdf_sample, "pdf/pdf-metadata")
+    csv_sample = {"name": "sample.csv", "data": open("/tmp/snaptest/sample.csv", "rb").read(),
+                  "type": "text/csv"}
+    compare_tool("files", "split-csv", {"rowsPerFile": 2, "keepHeader": True}, csv_sample,
+                 "files/split-csv")
+    compare_json_tool("/api/v1/tools/files/proportion-calculator",
+                      {"a": 2, "b": 3, "c": 4, "mode": "direct"},
+                      "files/proportion-calculator")
     compare_tool("image", "vectorize", {"colorMode": "bw"}, jpg_sample, "image/vectorize")
     compare_tool("image", "image-pad", {"target": "1:1", "background": "color"},
                  jpg_sample, "image/image-pad")

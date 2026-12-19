@@ -7,6 +7,7 @@
 //! qui recoit un contexte et rend un resultat.
 
 pub mod csv_ops;
+pub mod data_extra;
 pub mod files_ops;
 pub mod data_ops;
 pub mod image_analysis;
@@ -247,6 +248,11 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils de donnees et de metadonnees.
+        "split-csv" => Some(Arc::new(data_extra::SplitCsv)),
+        "pdf-to-text" => Some(Arc::new(data_extra::PdfToText)),
+        "pdf-metadata" => Some(Arc::new(data_extra::PdfMetadata)),
+        "proportion-calculator" => Some(Arc::new(data_extra::ProportionCalculator)),
         // Extraction de texte (Tesseract).
         "ocr" => Some(Arc::new(ocr::Ocr)),
         "ocr-pdf" => Some(Arc::new(ocr::OcrPdf)),

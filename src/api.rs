@@ -152,6 +152,10 @@ pub fn router(state: AppState) -> Router {
             &format!("{base}/api/v1/tools/image/aspect-ratio-calculator"),
             post(json_aspect_ratio),
         )
+        .route(
+            &format!("{base}/api/v1/tools/files/proportion-calculator"),
+            post(json_proportion),
+        )
         .route(&format!("{base}/api/v1/tools/{{section}}/{{tool_id}}"), post(run_tool))
         .route(&format!("{base}/api/v1/download/{{job_id}}/{{filename}}"), get(download))
         .route(&format!("{base}/api/v1/jobs/{{job_id}}"), get(job_status))
@@ -808,6 +812,15 @@ async fn json_aspect_ratio(
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
     run_json_tool(state, headers, "aspect-ratio-calculator", body).await
+}
+
+/// Outil JSON : proportion-calculator (corps JSON, reponse JSON).
+async fn json_proportion(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    run_json_tool(state, headers, "proportion-calculator", body).await
 }
 
 /// Outil JSON : convert-case (corps JSON, reponse JSON).
