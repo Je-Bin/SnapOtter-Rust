@@ -129,6 +129,37 @@ pub fn run_qpdf(args: &[String]) -> Result<String, ToolError> {
     Err(ToolError::failed(format!("qpdf exited {code}: {detail}")))
 }
 
+/// Extrait la couche texte d'un PDF avec poppler.
+///
+/// Le saut de formulaire qui separe les pages est conserve : l'appelant
+/// decide comment le rendre.
+pub fn run_pdftotext(input: &Path, output: &Path) -> Result<(), ToolError> {
+    let output = Command::new("pdftotext")
+        .arg(input)
+        .arg(output)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                ToolError::unsupported(
+                    "pdftotext binary not found (set PDFTOTEXT_PATH or install poppler-utils)",
+                )
+            } else {
+                ToolError::failed(format!("spawn pdftotext: {err}"))
+            }
+        })?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(ToolError::failed(format!(
+            "pdftotext failed: {}",
+            detail.lines().last().unwrap_or("").trim()
+        )));
+    }
+    Ok(())
+}
+
 /// Nombre de pages d'un PDF.
 pub fn qpdf_page_count(path: &Path) -> Result<u32, ToolError> {
     let out = run_qpdf(&["--show-npages".to_string(), path.to_string_lossy().into_owned()])?;

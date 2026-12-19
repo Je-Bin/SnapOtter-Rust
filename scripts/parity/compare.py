@@ -987,6 +987,12 @@ def main():
                  "video/stabilize-video")
     compare_tool("image", "stitch", {"direction": "horizontal", "gap": 8},
                  [jpg_sample, jpg_sample], "image/stitch")
+    compare_tool("pdf", "organize-pdf", {"order": "2-1"}, pdf_sample, "pdf/organize-pdf")
+    compare_tool("pdf", "pdf-to-markdown", {}, pdf_sample, "pdf/pdf-to-markdown")
+    compare_tool("pdf", "multi-tool-pdf",
+                 {"items": [{"doc": 0, "page": 2}, {"doc": 1, "page": 1}],
+                  "pageCounts": [5, 5]},
+                 [pdf_sample, pdf2_sample], "pdf/multi-tool-pdf")
     compare_json_tool("/api/v1/tools/files/proportion-calculator",
                       {"a": 2, "b": 3, "c": 4, "mode": "direct"},
                       "files/proportion-calculator")

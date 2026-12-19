@@ -28,6 +28,7 @@ pub mod media_ops2;
 pub mod media_ops3;
 pub mod pdf_engine;
 pub mod pdf_extra;
+pub mod pdf_extra2;
 pub mod pdf_ops;
 pub mod presets;
 pub mod preview;
@@ -252,6 +253,10 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils PDF restants.
+        "organize-pdf" => Some(Arc::new(pdf_extra2::OrganizePdf)),
+        "multi-tool-pdf" => Some(Arc::new(pdf_extra2::MultiToolPdf)),
+        "pdf-to-markdown" => Some(Arc::new(pdf_extra2::PdfToMarkdown)),
         // Outils restants.
         "edit-metadata" => Some(Arc::new(misc_tools::EditMetadata)),
         "convert-presentation" => Some(Arc::new(misc_tools::ConvertPresentation)),

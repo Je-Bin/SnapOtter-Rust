@@ -20,7 +20,7 @@ in-process, memes binaires systeme.
 | 3 — Outils image | resize, convert, crop, rotate, grayscale, compress, adjust-colors (12 reglages), optimize-for-web, border, circle-crop, rounded-crop, pixelate, vignette, duotone, lqip-placeholder, color-blindness, replace-color, sharpening, strip-metadata, info, color-palette, histogram, image-pad, optimize-svg, vectorize, text-overlay, watermark-text, split, compare, bulk-rename, sprite-sheet, find-duplicates, favicon | **livre** (31/303) |
 | 4 — Outils data / fichiers | base64, convert-case, csv-json, yaml-json, merge-csvs, create-zip, extract-zip, merge-text | **livre** (8/303) |
 | 5 — Outils PDF | merge-pdf, split-pdf, rotate-pdf, extract-pages, remove-pages, protect-pdf, unlock-pdf, repair-pdf, linearize-pdf, pdf-to-image, image-to-pdf (qpdf + Ghostscript + apercus) | **livre** (11/303) |
-| 5 bis — Outils PDF (pdfcpu) | crop-pdf, resize-pdf-pages, nup-pdf, booklet-pdf, watermark-pdf, pdf-page-numbers, flatten-pdf, grayscale-pdf, pdfa-convert, compress-pdf (pdfcpu v0.13.0 + Ghostscript) | **livre** (10/303) |
+| 5 bis — Outils PDF (pdfcpu) | crop-pdf, resize-pdf-pages, nup-pdf, booklet-pdf, watermark-pdf, pdf-page-numbers, flatten-pdf, grayscale-pdf, pdfa-convert, compress-pdf, organize-pdf, multi-tool-pdf, pdf-to-markdown (pdfcpu v0.13.0 + Ghostscript + qpdf) | **livre** (13/303) |
 | 5 ter — OCR | ocr, ocr-pdf (Tesseract, modeles de langues et detection de script) | **livre** (2/303) |
 | 5 quater — Donnees et metadonnees | split-csv, pdf-to-text, pdf-metadata, proportion-calculator | **livre** (4/303) |
 | 5 quinquies — Documents | word-to-pdf, excel-to-pdf, powerpoint-to-pdf, html-to-pdf, markdown-to-html, markdown-to-docx, markdown-to-pdf, convert-document, convert-spreadsheet, convert-presentation, to-epub, epub-convert (LibreOffice + pandoc 3.10) | **livre** (12/303) |
@@ -28,7 +28,7 @@ in-process, memes binaires systeme.
 | 6 — Outils video / audio | convert, resize, rotate, mute, merge, compress, vitesse, decoupe, fondu, silences, normalisation, GIF, sous-titres, forme d'onde, sonnerie, metadonnees | **livre** (26/303) |
 | 6 bis — Outils video / audio (ffmpeg) | crop-video, change-fps, reverse-video, video-loudnorm, aspect-pad, blur-pad, audio-channels, pitch-shift, replace-audio, video-to-frames, watermark-video, video-to-webp, video-to-avif, noise-reduction, split-audio, images-to-video, gif-webp, convert-subtitles, embed-subtitles, burn-subtitles | **livre** (20/303) |
 | 7 — Presets de conversion | 112 outils derives des outils de base (jpg-to-png, m4a-to-mp3, mp4-to-gif, compress-image-to-100kb...) | **livre** (112/303) |
-| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **166 cas, 161 OK** | **livre** |
+| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **169 cas, 164 OK** | **livre** |
 | 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (12 Mo), compose de deploiement, pdfcpu embarque | **livre** |
 | 9 bis — Front | le build statique amont est servi en repli (repli SPA, meme balise base) ; l'API seule reste servie s'il est absent | **livre** |
 | 10 — Packs de fonctions IA | les 18 outils qui exigent un modele non installe repondent 501 FEATURE_NOT_INSTALLED, comme l'amont | **livre** |
