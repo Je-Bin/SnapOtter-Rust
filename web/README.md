@@ -1,17 +1,20 @@
 # Front statique
 
-Ce repertoire accueille le build statique amont (`apps/web/dist`), que le
-serveur Rust sert en repli des routes de page.
+Ce repertoire contient le build statique amont (`apps/web/dist` de
+SnapOtter 2.4.0), que le serveur Rust sert en repli des routes de page.
 
-Il n'est pas versionne : le build est un artefact. Pour l'embarquer dans
-l'image :
+Le build est versionne : un clone du depot reconstruit l'image avec le
+meme front, sans avoir besoin du conteneur amont. Il a ete produit par :
 
 ```bash
-docker exec snapotter tar -cf - -C /app/apps/web/dist . | tar -xf - -C web
+# depuis un clone de l'amont (https://github.com/snapotter-hq/SnapOtter)
+pnpm install --frozen-lockfile
+pnpm --filter @snapotter/web build
+cp -R apps/web/dist/. <snapotter-rust>/web/
 ```
 
-Sans ce build, l'API fonctionne seule (elle est alors servie sur la
-racine) ; c'est la configuration par defaut du depot.
+Le front amont est AGPL-3.0, comme le reste du projet : voir `LICENSE` et
+`NOTICE`. Son code source est celui de l amont, publie dans son depot.
 
-Licence : le front amont est AGPL-3.0, comme le reste du projet. Voir
-`LICENSE` et `NOTICE`.
+Sans ce build, l'API fonctionne seule (elle est alors servie sur la
+racine) ; c'est le comportement de repli du serveur.

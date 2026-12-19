@@ -1,0 +1,1 @@
+import{n as e}from"./app-url-DZ1BP-QT.js";var t=t=>new URL(e(`/pdfjs/${t}/`),document.baseURI).href;function n(){return{cMapUrl:t(`cmaps`),cMapPacked:!0,standardFontDataUrl:t(`standard_fonts`),wasmUrl:t(`wasm`),useWasm:!1}}export{n as t};

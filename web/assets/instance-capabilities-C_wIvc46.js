@@ -1,0 +1,1 @@
+var e=!0;function t(t){e=t}function n(){return e}export{t as n,n as t};

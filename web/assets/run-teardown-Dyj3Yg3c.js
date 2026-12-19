@@ -1,0 +1,1 @@
+function e(e){let t=null;for(let n of e)try{n()}catch(e){console.error(`Ending the run failed`,e),t??={cause:e}}return t}export{e as t};

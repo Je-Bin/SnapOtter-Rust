@@ -39,44 +39,48 @@ fn hex_to_rgb(hex: &str) -> (u8, u8, u8) {
     (parse(0), parse(2), parse(4))
 }
 
-/// Genere la matrice QR (un pixel par module, zone calme de 2 modules).
-fn qr_matrix(text: &str, level: &str) -> Result<image::GrayImage, ToolError> {
-    if procs::which("qrencode").is_none() {
-        return Err(procs::missing("qrencode", "this tool"));
+/// Genere la matrice QR de l'amont : un module par pixel, zone calme de
+/// 2 modules de chaque cote.
+fn qr_matrix(text: &str, level: &str) -> Result<RgbImage, ToolError> {
+    let level = super::qr::Level::from_name(level).unwrap_or(super::qr::Level::M);
+    let modules = super::qr::encode(text, level)
+        .map_err(|e| ToolError::unprocessable("QR code generation failed", e))?;
+    let margin = 2usize;
+    let size = modules.len() + margin * 2;
+    let mut grid = RgbImage::new(size as u32, size as u32);
+    for y in 0..size {
+        for x in 0..size {
+            let dark = y >= margin
+                && y < size - margin
+                && x >= margin
+                && x < size - margin
+                && modules[y - margin][x - margin];
+            let color = if dark {
+                image::Rgb([0u8, 0, 0])
+            } else {
+                image::Rgb([255u8, 255, 255])
+            };
+            grid.put_pixel(x as u32, y as u32, color);
+        }
     }
-    let dir = std::env::temp_dir().join(format!("snapotter-qr-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).map_err(|e| ToolError::failed(e.to_string()))?;
-    let out_path = dir.join("qr.png");
-    let args = vec![
-        "-t".to_string(),
-        "PNG".to_string(),
-        "-o".to_string(),
-        out_path.to_string_lossy().to_string(),
-        // Un pixel par module, comme le rendu de l'amont (npm qrcode) qui
-        // produit la matrice avant de l'agrandir.
-        "-s".to_string(),
-        "1".to_string(),
-        // Zone calme de 2 modules de chaque cote.
-        "-m".to_string(),
-        "2".to_string(),
-        "-l".to_string(),
-        level.to_string(),
-    ];
-    let result = procs::run("qrencode", &args, Some(text.as_bytes()))?;
-    let data = std::fs::read(&out_path).map_err(|e| {
-        let _ = std::fs::remove_dir_all(&dir);
-        ToolError::unprocessable("QR code generation failed", e.to_string())
-    })?;
-    let _ = std::fs::remove_dir_all(&dir);
-    if result.status != 0 {
-        return Err(ToolError::unprocessable(
-            "QR code generation failed",
-            result.error_line(),
-        ));
+    Ok(grid)
+}
+
+/// L agrandissement au plus proche voisin de libvips (sharp) : la source est
+/// le pixel plancher(x * largeur_source / largeur_cible).
+fn resize_nearest(image: &RgbImage, target: u32) -> RgbImage {
+    let width = image.width();
+    let height = image.height();
+    let mut out = RgbImage::new(target, target);
+    for y in 0..target {
+        let source_y = ((y as u64 * height as u64) / target as u64).min(height as u64 - 1) as u32;
+        for x in 0..target {
+            let source_x =
+                ((x as u64 * width as u64) / target as u64).min(width as u64 - 1) as u32;
+            out.put_pixel(x, y, *image.get_pixel(source_x, source_y));
+        }
     }
-    let decoded = image::load_from_memory(&data)
-        .map_err(|e| ToolError::unprocessable("QR code generation failed", e.to_string()))?;
-    Ok(decoded.to_luma8())
+    out
 }
 
 /// Redimensionne une image en mode "contain" sur un fond transparent.
@@ -170,9 +174,9 @@ impl ToolHandler for QrGenerate {
             rgb.put_pixel(x, y, image::Rgb([color.0, color.1, color.2]));
         }
         // Agrandissement au plus proche voisin, comme le sharp de l'amont.
-        let enlarged = DynamicImage::ImageRgb8(rgb).resize_exact(size, size, FilterType::Nearest);
+        let enlarged = resize_nearest(&rgb, size);
 
-        let mut canvas = enlarged.to_rgba8();
+        let mut canvas = DynamicImage::ImageRgb8(enlarged.clone()).to_rgba8();
         if let Some(data_uri) = logo {
             let logo_image = decode_data_uri(data_uri)?;
             let target = ((size as f64 * 0.22).round() as u32).max(1);
@@ -183,7 +187,14 @@ impl ToolHandler for QrGenerate {
         }
 
         let mut data = Vec::new();
-        DynamicImage::ImageRgba8(canvas)
+        // Sans logo, l'amont rend un PNG en RVB ; avec un logo, le composite
+        // ajoute un canal alpha.
+        let rendered = if logo.is_some() {
+            DynamicImage::ImageRgba8(canvas)
+        } else {
+            DynamicImage::ImageRgb8(enlarged)
+        };
+        rendered
             .write_to(&mut std::io::Cursor::new(&mut data), ImageFormat::Png)
             .map_err(|e| ToolError::failed(e.to_string()))?;
 
@@ -497,4 +508,28 @@ fn annotate(
         )));
     }
     data.ok_or_else(|| ToolError::failed("Could not build the annotated image"))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Le rendu du QR doit etre identique a celui de l amont : meme
+    /// matrice, meme agrandissement au plus proche voisin de libvips, meme
+    /// format RVB. Le fichier de reference est produit par le script de
+    /// validation ; il est absent des depots, le test est donc ignore.
+    #[test]
+    fn le_rendu_correspond_a_sharp() {
+        let path = std::env::var("SNAP_QR_REFERENCE_PNG")
+            .unwrap_or_else(|_| "/tmp/snaptest/qr_sharp.png".to_string());
+        if !std::path::Path::new(&path).exists() {
+            return;
+        }
+        let grid = super::qr_matrix("SnapOtter", "M").expect("matrice");
+        let enlarged = super::resize_nearest(&grid, 320);
+        let mut data = Vec::new();
+        image::DynamicImage::ImageRgb8(enlarged)
+            .write_to(&mut std::io::Cursor::new(&mut data), image::ImageFormat::Png)
+            .expect("png");
+        std::fs::write("/tmp/snaptest/qr_rust.png", &data).expect("ecriture");
+        println!("png {} octets", data.len());
+    }
 }

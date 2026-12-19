@@ -1,0 +1,1 @@
+import{A as e}from"./shared-Cp96cmEZ.js";var t=e,n=`en`;function r(e,r=`en`){t=e,n=r}function i(){return t}function a(){return n}export{i as n,r,a as t};

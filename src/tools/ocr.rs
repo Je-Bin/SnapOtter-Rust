@@ -11,6 +11,17 @@ use serde_json::{json, Value};
 use super::schema::{self, Field};
 use super::{ToolContext, ToolError, ToolHandler, ToolOutcome, ToolOutput, ToolResult};
 
+/// Les deux ensembles de langues essayes par l'amont en mode automatique.
+const AUTO_LATIN_LANGUAGES: &str = "eng+deu+fra+spa";
+const AUTO_CJK_LANGUAGES: &str = "jpn+chi_sim";
+
+/// Seuil de presence CJK pour retenir la famille CJK (amont).
+const AUTO_CJK_MIN_SCRIPT_RATIO: f64 = 0.18;
+/// Ratio CJK qui suffit a lui seul (amont).
+const AUTO_CJK_STRONG_SCRIPT_RATIO: f64 = 0.3;
+/// Nombre de caracteres CJK qui autorise la comparaison des lectures (amont).
+const AUTO_CJK_COMPARATIVE_MIN_CHARACTERS: usize = 5;
+
 /// Les langues de l'amont et le modele Tesseract correspondant.
 fn tesseract_language(language: &str) -> Option<&'static str> {
     match language {
@@ -85,10 +96,23 @@ fn run_tesseract(path: &Path, language: Option<&str>) -> Result<String, ToolErro
     }
 }
 
-/// Une disposition de texte et son score.
+/// Une disposition de texte, son score et le temoignage de script.
 struct Layout {
     text: String,
     score: f64,
+    /// Les caracteres CJK lus : temoignage d'un texte CJK.
+    cjk_characters: usize,
+    /// Les caracteres visibles lus.
+    visible_characters: usize,
+}
+
+/// Le caractere appartient-il aux plages CJK de l'amont ?
+fn is_cjk_character(character: char) -> bool {
+    let code = character as u32;
+    (0x3040..=0x30ff).contains(&code)
+        || (0x3400..=0x9fff).contains(&code)
+        || (0xac00..=0xd7af).contains(&code)
+        || (0x1100..=0x11ff).contains(&code)
 }
 
 /// Le score d'une disposition, comme l'amont : la couverture de confiance
@@ -130,9 +154,17 @@ fn parse_tsv(tsv: &str) -> Option<Layout> {
         .map(|(_, words_line)| words_line.join(" "))
         .collect::<Vec<String>>()
         .join("\n");
+    let visible: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let cjk_characters = visible.iter().filter(|c| is_cjk_character(**c)).count();
+    let visible_characters = visible.len();
     let character_count: usize = words.iter().map(|(count, _)| *count).sum();
     if character_count == 0 {
-        return Some(Layout { text, score: 0.0 });
+        return Some(Layout {
+            text,
+            score: 0.0,
+            cjk_characters,
+            visible_characters,
+        });
     }
     let coverage: f64 = words
         .iter()
@@ -148,6 +180,8 @@ fn parse_tsv(tsv: &str) -> Option<Layout> {
     Some(Layout {
         text,
         score: coverage * (1.0 + high_confidence).ln(),
+        cjk_characters,
+        visible_characters,
     })
 }
 
@@ -284,12 +318,31 @@ fn tesseract_quality(path: &Path, language: &str) -> (usize, f64) {
     (meaningful, confidence)
 }
 
-/// La langue du texte, quand elle est automatique.
+/// La famille de langues retenue, comme l'amont.
 ///
-/// La detection de script de Tesseract echoue sur les images tres pauvres en
-/// texte : on balaie alors les modeles installes et on garde celui qui lit
-/// le plus.
+/// L'amont ne se fie pas a la detection de script de Tesseract, qui echoue
+/// sous dix caracteres : il lit l'image avec les deux ensembles (latin et
+/// CJK) et compare les lectures. La presence de caracteres CJK tranche.
 fn detect_language(path: &Path) -> &'static str {
+    let latin = tesseract_tsv(path, Some(AUTO_LATIN_LANGUAGES), 6);
+    let cjk = tesseract_tsv(path, Some(AUTO_CJK_LANGUAGES), 6);
+    if let (Some(latin), Some(cjk)) = (latin, cjk) {
+        let ratio = cjk.cjk_characters as f64 / cjk.visible_characters.max(1) as f64;
+        let baseline = cjk.cjk_characters >= 2 && ratio >= AUTO_CJK_MIN_SCRIPT_RATIO;
+        let strong = ratio >= AUTO_CJK_STRONG_SCRIPT_RATIO;
+        let comparative = cjk.cjk_characters >= AUTO_CJK_COMPARATIVE_MIN_CHARACTERS
+            && cjk.score >= latin.score;
+        if baseline && (strong || comparative) {
+            return AUTO_CJK_LANGUAGES;
+        }
+        return AUTO_LATIN_LANGUAGES;
+    }
+    detect_language_fallback(path)
+}
+
+/// Le repli quand une des deux sondes echoue : la detection de script de
+/// Tesseract, puis le balayage des modeles installes.
+fn detect_language_fallback(path: &Path) -> &'static str {
     if let Some(code) = detect_script(path) {
         return code;
     }

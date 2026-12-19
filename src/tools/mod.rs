@@ -40,6 +40,7 @@ pub mod pdf_ops;
 pub mod pipeline_tools;
 pub mod presets;
 pub mod procs;
+pub mod qr;
 pub mod preview;
 pub mod image_ops;
 pub mod registry;

@@ -17,6 +17,7 @@ mod files;
 mod jobs;
 mod oidc;
 mod permissions;
+mod security;
 mod settings_policy;
 mod storage;
 mod tools;
@@ -72,6 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         storage,
         registry,
         runner,
+        limiter: std::sync::Arc::new(security::RateLimiter::new(cfg.rate_limit_per_min)),
         oidc: oidc_settings,
     };
     let app = api::router(state);
@@ -84,7 +86,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Registry::load().len(),
         cfg.database_path.display()
     );
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 

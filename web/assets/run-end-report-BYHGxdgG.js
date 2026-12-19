@@ -1,0 +1,1 @@
+import{Xt as e}from"./shared-Cp96cmEZ.js";import{r as t}from"./analytics-DXG7ZrI6.js";function n(n,r,i){t(new e(n,{kind:`bug`,cause:r}),i?{error_class:`bug`,tool_id:i}:{error_class:`bug`})}export{n as t};

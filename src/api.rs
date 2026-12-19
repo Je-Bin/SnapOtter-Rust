@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Multipart, Path, Request, State};
+use axum::extract::{ConnectInfo, Multipart, Path, Request, State};
 use axum::middleware::Next;
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -22,6 +22,7 @@ use crate::db::Db;
 use crate::feature_status;
 use crate::jobs::{self, JobRunner};
 use crate::permissions;
+use crate::security;
 use crate::storage::Storage;
 use crate::tools::{self, registry::Registry, ToolContext};
 use crate::util::{self, percent_encode};
@@ -40,6 +41,8 @@ pub struct AppState {
     pub storage: Arc<Storage>,
     pub registry: Arc<Registry>,
     pub runner: Arc<JobRunner>,
+    /// Limite de debit par adresse IP, comme @fastify/rate-limit.
+    pub limiter: Arc<security::RateLimiter>,
     /// Configuration OIDC lue au demarrage.
     pub oidc: crate::oidc::OidcSettings,
 }
@@ -137,10 +140,12 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        let request_id =
+            security::current_request_id().unwrap_or_else(|| Uuid::new_v4().to_string());
         let mut body = json!({
             "error": self.message,
             "code": self.code,
-            "requestId": Uuid::new_v4().to_string(),
+            "requestId": request_id,
         });
         if let Some(details) = &self.details {
             body["details"] = json!(details);
@@ -354,6 +359,125 @@ fn content_type_of(headers: &HeaderMap) -> Option<String> {
         .and_then(|value| value.to_str().ok())
         .map(|value| value.to_string())
 }
+/// Les routes publiques de l amont (apps/api/src/plugins/auth.ts).
+const PUBLIC_PATHS: [&str; 13] = [
+    "/api/v1/health",
+    "/api/v1/readyz",
+    "/api/v1/config/",
+    "/api/auth/",
+    "/api/v1/download/",
+    "/api/v1/jobs/",
+    "/api/v1/shares/",
+    "/api/docs",
+    "/api/v1/openapi.yaml",
+    "/api/v1/openapi.json",
+    "/api/v1/meme-templates/",
+    "/api/v1/sign-pdf-handoff/",
+    "/api/v1/scim/",
+];
+
+/// Le chemin demande est-il public ? (aucun jeton exige)
+fn is_public_path(path: &str) -> bool {
+    // Hors API, l amont sert les fichiers du client ; l authentification y
+    // est geree par le client.
+    if !path.starts_with("/api/") {
+        return true;
+    }
+    PUBLIC_PATHS.iter().any(|prefix| path.starts_with(prefix))
+}
+
+/// Le chemin relatif au prefixe de base de l application.
+fn relative_path(base: &str, path: &str) -> String {
+    if base.is_empty() {
+        return path.to_string();
+    }
+    match path.strip_prefix(base) {
+        Some(rest) if rest.starts_with('/') => rest.to_string(),
+        _ => path.to_string(),
+    }
+}
+
+/// Pose les en-tetes de limite de debit, comme @fastify/rate-limit.
+fn set_rate_limit_headers(headers: &mut HeaderMap, status: &security::RateStatus) {
+    for (name, value) in [
+        ("x-ratelimit-limit", status.limit.to_string()),
+        ("x-ratelimit-remaining", status.remaining.to_string()),
+        ("x-ratelimit-reset", status.reset.to_string()),
+    ] {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            headers.insert(axum::http::HeaderName::from_static(name), value);
+        }
+    }
+}
+
+/// La reponse 429 de l amont.
+fn rate_limited_response(request_id: &str, status: &security::RateStatus) -> Response {
+    let body = json!({
+        "statusCode": 429,
+        "error": "Too Many Requests",
+        "message": format!("Rate limit exceeded, retry in {}", status.reset),
+        "code": "RATE_LIMITED",
+        "requestId": request_id,
+    });
+    let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    if let Ok(value) = HeaderValue::from_str(&status.reset.to_string()) {
+        response.headers_mut().insert("retry-after", value);
+    }
+    response
+}
+
+/// Premiere couche de l amont : identifiant de requete, limite de debit et
+/// en-tetes de securite. Ces en-tetes sont poses sur toutes les reponses,
+/// y compris celles du repli statique.
+async fn security_gate(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let request_id = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let path = request.uri().path().to_string();
+    let relative = relative_path(&state.cfg.base_path, &path);
+    // La limite de debit ne compte que les routes /api/, comme l amont.
+    let mut response = if relative.starts_with("/api/") {
+        let key = request
+            .extensions()
+            .get::<ConnectInfo<std::net::SocketAddr>>()
+            .map(|ConnectInfo(addr)| addr.ip().to_string())
+            .unwrap_or_else(|| "inconnu".to_string());
+        match state.limiter.check(&key) {
+            Some(status) => {
+                let mut response = security::REQUEST_ID
+                    .scope(request_id.clone(), next.run(request))
+                    .await;
+                set_rate_limit_headers(response.headers_mut(), &status);
+                response
+            }
+            None => {
+                let status = security::RateStatus {
+                    limit: state.limiter.max(),
+                    remaining: 0,
+                    reset: 60,
+                };
+                let mut response = rate_limited_response(&request_id, &status);
+                set_rate_limit_headers(response.headers_mut(), &status);
+                response
+            }
+        }
+    } else {
+        security::REQUEST_ID
+            .scope(request_id.clone(), next.run(request))
+            .await
+    };
+    security::apply_security_headers(&mut response, &request_id, relative.starts_with("/api/docs"));
+    response
+}
+
 /// Refuse les outils dont le pack de fonctions n est pas installe, avant
 /// meme de lire la requete, et les envois qui ne sont pas multipart.
 async fn feature_gate(
@@ -361,16 +485,17 @@ async fn feature_gate(
     request: Request,
     next: Next,
 ) -> Response {
-    let path = request.uri().path();
+    let path = request.uri().path().to_string();
+    let relative = relative_path(&state.cfg.base_path, &path);
     let is_post = request.method() == axum::http::Method::POST;
     let kind = if is_post {
-        request_kind(path)
+        request_kind(&relative)
     } else {
         RequestKind::Other
     };
-    // L amont authenticate d'abord : une requete sans jeton rend 401, meme
-    // sur une route d outil qui n existe pas.
-    if is_post && !matches!(kind, RequestKind::Other) {
+    // L amont authentifie avant le routage : toute route /api/* non publique
+    // exige un jeton, meme si elle n existe pas.
+    if !is_public_path(&relative) {
         if let Err(error) = require_user(&state, request.headers()) {
             return error.into_response();
         }
@@ -396,7 +521,7 @@ async fn feature_gate(
     // Un outil dont le pack de fonctions n est pas installe est refuse
     // avant la lecture du corps : c est la reponse 501 de l amont.
     if is_post {
-        if let Some(tool_id) = tool_id_of(path) {
+        if let Some(tool_id) = tool_id_of(&relative) {
             if let Some(bundle) = feature_status::bundle_for_tool(&tool_id) {
                 if !feature_status::bundle_is_installed(bundle.id) {
                     return feature_status::not_installed_error(bundle).into_response();
@@ -626,7 +751,11 @@ pub fn router(state: AppState) -> Router {
     // Un outil qui exige un pack IA absent refuse la requete avant meme de
     // lire le corps : l'amont repond 501, pas 400. La garde couvre aussi le
     // repli statique, qui repondrait 404 sur ces routes.
-    router.layer(axum::middleware::from_fn_with_state(state.clone(), feature_gate))
+    router
+        .layer(axum::middleware::from_fn_with_state(state.clone(), feature_gate))
+        // La couche de securite est la plus externe : elle pose les
+        // en-tetes sur toutes les reponses et compte les requetes /api/.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), security_gate))
 }
 
 /// Lit le jeton de session : cookie "snapotter-session" ou en-tete Bearer.

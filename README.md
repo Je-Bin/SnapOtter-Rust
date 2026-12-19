@@ -34,7 +34,7 @@ l outil demande.
 | 7 — Presets de conversion | 112 outils derives des outils de base (jpg-to-png, m4a-to-mp3, mp4-to-gif, compress-image-to-100kb...) | **livre** (112/303) |
 | 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **208 cas, 201 identiques** ; plus 41 cas de contrat HTTP (ordre 401 / 404 / 415 / 501 / 400-406) | **livre** |
 | 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (12 Mo), compose de deploiement, pdfcpu embarque | **livre** |
-| 9 bis — Front | le build statique amont est servi en repli (repli SPA, meme balise base) ; l'API seule reste servie s'il est absent | **livre** |
+| 9 bis — Front | le build statique amont est **versionne dans le depot** (`web/`) et servi en repli (repli SPA, meme balise base) ; l'API seule reste servie s'il est absent | **livre** |
 | 10 — Packs de fonctions IA | les 17 outils qui exigent un modele non installe repondent 501 FEATURE_NOT_INSTALLED, comme l'amont | **livre** |
 | 11 — Surface applicative | OIDC, session, config/auth, config/locale, preferences, reglages (politique fermee), comptes, packs IA, cles d'API | **livre** (partiel) |
 | 11 bis — Bibliotheque de fichiers | envoi, resultat enregistre, telechargement, vignette, suppression par lot | **livre** |
@@ -42,6 +42,22 @@ l outil demande.
 | 13 — Surface applicative (suite) | modeles de memes, pipelines (outils, liste, enregistrement, execution, lot), roles, equipes, audit, metriques, administration, avis, captures d URL, documentation de l API (OpenAPI, llms.txt), metadonnees et archive de la bibliotheque | **livre** (l instance en service ne sert ni partages, ni planning, ni MCP) |
 | 14 — Front | le build statique amont est servi en repli SPA (piste A) | **livre** |
 | 15 — Publication GitHub | depot public AGPL-3.0 avec attribution | **livre** (github.com/Je-Bin/SnapOtter-Rust) |
+
+## Surface de securite
+
+Comme l'amont, le port pose sur **toutes** les reponses les en-tetes de
+securite (CSP, HSTS, `X-Frame-Options`, `X-Content-Type-Options`,
+`X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy`) et un
+identifiant `x-request-id` repris dans le corps des erreurs. Les requetes
+`/api/` sont comptees par adresse IP : `RATE_LIMIT_PER_MIN` (1000 par
+defaut, 0 pour illimite) fixe le plafond, et les reponses portent
+`x-ratelimit-limit`, `x-ratelimit-remaining` et `x-ratelimit-reset`.
+
+L'authentification precede le routage, comme en amont : toute route
+`/api/*` qui n'est pas publique (`/api/v1/health`, `/api/v1/config/`,
+`/api/auth/`, `/api/v1/download/`, `/api/v1/jobs/`, `/api/docs`,
+`/api/v1/openapi.*`, `/api/v1/scim/`...) repond **401** avant meme
+d'exister : aucune route n'est annoncee a un appelant non authentifie.
 
 ## Demarrage
 
@@ -95,6 +111,8 @@ migre se connecte avec son mot de passe d origine.
 - `scripts/parity/compare.py` — harnais de parite amont / port Rust.
 - `scripts/parity/contract_matrix.py` — controle du contrat HTTP (ordre
   authentification / 404 / 415 / 501 / 400-406) sur 41 cas mesures.
+- `scripts/build/image.sh` — construction reproductible de l'image (le front
+  est versionne, rien n'est extrait du conteneur amont).
 
 ## Licence
 

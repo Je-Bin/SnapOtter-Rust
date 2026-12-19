@@ -161,12 +161,12 @@ proches (difference de rendu) et 2 different par le moteur employe.
 | rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 45 | libvips | crate image | moyen 2,9 (direction et canevas conformes) |
 | lqip-placeholder | libvips | crate image | moyen 6,7 (flou gaussien contre flou box) |
-| ocr (image) | Tesseract, detection de script | Tesseract, balayage des modeles | texte different quand l image ne contient que quelques caracteres : la detection de script echoue sous dix caracteres, l amont la reussit |
+| ocr (image) | Tesseract, deux familles de langues comparees (latin et CJK) | Tesseract, memes deux familles comparees | **identique** : l amont ne se fie pas a la detection de script de Tesseract, qui echoue sous dix caracteres, mais compare les deux lectures |
 | video-speed | ffmpeg 8.1.2 | ffmpeg 8.1.4 | **identique** : le port embarque la meme serie de ffmpeg que l amont |
 | beautify | sharp + SVG | crate image + ImageMagick | fond, marge et angle conformes, ombre et anticrenelage differents |
 | chart-maker (barres, secteurs) | SVG + sharp (librsvg) | SVG + ImageMagick (librsvg) | memes donnees, meme geometrie, rendu de police different |
 | meme-generator | contours SVG | ImageMagick | **identique** : meme mise en page, meme rendu des lettres |
-| qr-generate | npm qrcode | qrencode | la matrice encodee est valide et se decode, mais le module choisi peut differer |
+| qr-generate | npm qrcode | encodeur Rust (meme algorithme) | **identique** : meme decoupage en segments, meme version, meme masque, meme agrandissement au plus proche voisin ; les pixels sont les memes |
 
 Les differences residuelles viennent du noyau de reechantillonnage : sharp
 (libvips) utilise une transformation affine avec premultiplication, la crate
@@ -449,6 +449,27 @@ request is not multipart`). Les routes d envoi de l application (`upload`,
 is not multipart` dans le meme cas ; les routes de pipeline repondent 400
 comme les routes d outils. Un corps multipart sur une route d outil dont le
 pack IA manque repond 501, le pack etant verifie avant la lecture.
+**La surface de securite est la meme.** L amont pose sur toutes les
+reponses les en-tetes `x-request-id`, `X-Content-Type-Options`,
+`X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`,
+`Permissions-Policy`, `Strict-Transport-Security` et
+`Content-Security-Policy` (la CSP de `apps/api/src/lib/csp.ts`, avec la
+variante « docs » quand le chemin commence par `/api/docs`). Les requetes
+`/api/` sont comptees par adresse IP : `RATE_LIMIT_PER_MIN` (1000 par
+defaut) fixe le plafond de la minute, et les reponses portent
+`x-ratelimit-limit`, `x-ratelimit-remaining` et `x-ratelimit-reset` ;
+au-dela, la reponse est 429 `RATE_LIMITED`.
+
+**L authentification precede le routage.** Le hook d authentisation de
+l amont s execute avant la resolution des routes : une requete non
+authentifiee repond 401, y compris sur une route `/api/*` qui n existe
+pas. Les routes publiques sont `/api/v1/health`, `/api/v1/readyz`,
+`/api/v1/config/`, `/api/auth/`, `/api/v1/download/`, `/api/v1/jobs/`,
+`/api/v1/shares/`, `/api/docs`, `/api/v1/openapi.yaml`,
+`/api/v1/openapi.json`, `/api/v1/meme-templates/`,
+`/api/v1/sign-pdf-handoff/` et `/api/v1/scim/` ; tout ce qui n est pas
+`/api/` est public (les fichiers du client).
+
 **Les corps JSON sont lus comme l amont.** Le type de contenu decide :
 absent ou inconnu, la reponse est 415 `Unsupported Media Type` ; `text/plain`
 donne 400 `Invalid settings` (le corps arrive comme une chaine) ; un corps

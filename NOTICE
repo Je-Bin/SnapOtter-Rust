@@ -13,6 +13,13 @@ l'amont (routes HTTP, schema de base, format de hachage des mots de passe,
 catalogue d'outils). Conformement a l'AGPL-3.0, ce portage est distribue sous
 la meme licence et son code source est public.
 
+Fichiers amont repris dans ce depot :
+- assets/openapi.yaml, assets/llms.txt, assets/llms-full.txt (documentation
+  de l API amont)
+- assets/fonts, assets/meme-templates (polices et modeles de memes amont)
+- assets/scim_*.json (schemas SCIM amont)
+- web/ (build statique amont, apps/web/dist, AGPL-3.0 comme l amont)
+
 Composants tiers conserves ou remplaces :
 - Axum, Tokio, rusqlite, serde, scrypt, sha2, hmac (MIT / Apache-2.0)
 - crate image (MIT / Apache-2.0)

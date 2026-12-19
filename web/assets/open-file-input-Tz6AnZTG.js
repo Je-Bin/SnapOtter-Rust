@@ -1,0 +1,1 @@
+var e=null;function t(t){e?.remove(),e=t;let n=()=>{t.remove(),e===t&&(e=null)};t.addEventListener(`change`,n,{once:!0}),t.addEventListener(`cancel`,n,{once:!0}),t.hidden=!0,document.body.appendChild(t),t.click()}export{t};

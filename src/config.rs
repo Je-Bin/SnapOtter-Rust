@@ -46,6 +46,8 @@ pub struct Config {
     /// les reglages (comme l'amont).
     pub cookie_secret: String,
     pub log_level: String,
+    /// Requetes /api/ par minute et par adresse IP ; 0 signifie illimite.
+    pub rate_limit_per_min: u32,
 }
 
 fn env_string(key: &str, fallback: &str) -> String {
@@ -137,6 +139,7 @@ impl Config {
             analytics: env_string("SNAPOTTER_ANALYTICS_DEFAULT", "on").trim() != "off",
             cookie_secret: env_string("COOKIE_SECRET", ""),
             log_level: env_string("LOG_LEVEL", "info"),
+            rate_limit_per_min: env_number("RATE_LIMIT_PER_MIN", 1000),
         }
     }
 
