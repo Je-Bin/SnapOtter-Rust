@@ -244,6 +244,35 @@ def wait_for_job(base, status_url, token, timeout_s=180):
         time.sleep(1)
     return last
 
+def compare_json_tool(path, body, label):
+    """Compare un outil dont le contrat est JSON (corps JSON, reponse JSON)."""
+    results = {}
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+        request = urllib.request.Request(
+            base + path,
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                results[name] = {"status": response.status,
+                                "corps": json.loads(response.read())}
+        except urllib.error.HTTPError as err:
+            try:
+                results[name] = {"status": err.code, "corps": json.loads(err.read())}
+            except Exception:
+                results[name] = {"status": err.code, "corps": {}}
+        except Exception as err:
+            results[name] = {"status": 0, "corps": {"_error": str(err)}}
+    identique = results["amont"] == results["rust"]
+    verdict = "OK" if identique else "ECART"
+    print("[%s] %-28s %s" % (verdict, label,
+                             json.dumps(results, ensure_ascii=False)[:220]))
+    return verdict
+
+
 def compare_tool(section, tool, settings, sample, label):
     """Compare un outil multipart. `sample` est un echantillon ou une liste."""
     samples = sample if isinstance(sample, list) else [sample]
@@ -253,7 +282,13 @@ def compare_tool(section, tool, settings, sample, label):
                               ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
         files = {}
         for index, one in enumerate(samples):
-            key = "file" if len(samples) == 1 else "files[%d]" % index
+            if len(samples) == 1:
+                key = "file"
+            elif tool == "watermark-image" and index == 1:
+                # L'amont attend le filigrane dans le champ "watermark".
+                key = "watermark"
+            else:
+                key = "files[%d]" % index
             files[key] = (one["name"], one["data"], one["type"])
         body, ctype = multipart({"settings": json.dumps(settings)}, files)
         status, payload, headers = call(base, "POST", "/api/v1/tools/%s/%s" % (section, tool),
@@ -595,6 +630,21 @@ def main():
     compare_tool("image", "duotone", {}, jpg_sample, "image/duotone")
     compare_tool("image", "lqip-placeholder", {"width": 16, "format": "png"}, jpg_sample,
                  "image/lqip-placeholder")
+
+    # Outils a contrat JSON et filigrane image.
+    compare_json_tool(
+        "/api/v1/tools/image/aspect-ratio-calculator",
+        {"width": 1920, "height": 1080, "newWidth": 1280},
+        "image/aspect-ratio-calculator",
+    )
+    compare_json_tool(
+        "/api/v1/tools/image/aspect-ratio-calculator",
+        {"width": 800, "height": 600},
+        "image/aspect-ratio-calculator ratio",
+    )
+    compare_tool("image", "watermark-image", {"position": "center", "opacity": 40, "scale": 30},
+                 [jpg_sample, sample], "image/watermark-image")
+    compare_tool("image", "image-to-base64", {}, jpg_sample, "image/image-to-base64")
     return 0
 
 

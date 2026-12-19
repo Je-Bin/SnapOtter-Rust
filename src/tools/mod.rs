@@ -9,6 +9,7 @@
 pub mod csv_ops;
 pub mod files_ops;
 pub mod data_ops;
+pub mod image_analysis;
 pub mod image_family;
 pub mod image_filters;
 pub mod image_ops2;
@@ -205,6 +206,9 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "vignette" => Some(Arc::new(image_ops3::Vignette)),
         "duotone" => Some(Arc::new(image_ops3::Duotone)),
         "lqip-placeholder" => Some(Arc::new(image_ops3::LqipPlaceholder)),
+        "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
+        "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
+        "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
         "optimize-for-web" => Some(Arc::new(image_filters::OptimizeForWeb)),
         "pdf-to-image" => Some(Arc::new(image_ops2::PdfToImage)),
         "svg-to-raster" => Some(Arc::new(image_ops2::SvgToRaster)),

@@ -111,6 +111,10 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/tools"), get(tools_catalog))
         .route(&format!("{base}/api/v1/tools/files/base64"), post(json_base64))
         .route(&format!("{base}/api/v1/tools/files/convert-case"), post(json_convert_case))
+        .route(
+            &format!("{base}/api/v1/tools/image/aspect-ratio-calculator"),
+            post(json_aspect_ratio),
+        )
         .route(&format!("{base}/api/v1/tools/{{section}}/{{tool_id}}"), post(run_tool))
         .route(&format!("{base}/api/v1/download/{{job_id}}/{{filename}}"), get(download))
         .route(&format!("{base}/api/v1/jobs/{{job_id}}"), get(job_status))
@@ -370,6 +374,9 @@ async fn run_tool(
     };
 
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    // Le nom du champ multipart compte pour quelques outils (le filigrane
+    // image doit arriver dans le champ "watermark").
+    let mut file_fields: Vec<String> = Vec::new();
     let mut settings = json!({});
     while let Some(field) = multipart
         .next_field()
@@ -398,6 +405,7 @@ async fn run_tool(
                 .bytes()
                 .await
                 .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            file_fields.push(name.clone());
             files.push((filename, data.to_vec()));
         } else {
             let _ = field.bytes().await;
@@ -406,6 +414,15 @@ async fn run_tool(
 
     if files.is_empty() {
         return Err(ApiError::bad_request("No file provided"));
+    }
+
+    // watermark-image : le filigrane est le champ "watermark", l'image de
+    // fond n'importe quel autre champ.
+    if tool.id == "watermark-image" {
+        let mut order: Vec<usize> = (0..files.len()).collect();
+        order.sort_by_key(|index| if file_fields[*index] == "watermark" { 1 } else { 0 });
+        let sorted_files: Vec<(String, Vec<u8>)> = order.iter().map(|i| files[*i].clone()).collect();
+        files = sorted_files;
     }
 
     // Un preset verrouille des reglages (le format de sortie d'une conversion,
@@ -634,6 +651,15 @@ async fn json_base64(
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
     run_json_tool(state, headers, "base64", body).await
+}
+
+/// Outil JSON : aspect-ratio-calculator (corps JSON, reponse JSON).
+async fn json_aspect_ratio(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    run_json_tool(state, headers, "aspect-ratio-calculator", body).await
 }
 
 /// Outil JSON : convert-case (corps JSON, reponse JSON).

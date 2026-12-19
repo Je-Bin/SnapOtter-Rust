@@ -122,6 +122,11 @@ pub fn encode(img: &DynamicImage, format: ImageFormat, quality: Option<u8>) -> R
 }
 
 /// Nom de base d'un fichier (sans extension).
+pub fn base_name_pub(filename: &str) -> String {
+    base_name(filename)
+}
+
+/// Nom de base d'un fichier (sans extension).
 fn base_name(filename: &str) -> String {
     filename
         .rsplit_once('.')
