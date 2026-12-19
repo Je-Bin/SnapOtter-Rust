@@ -1,29 +1,33 @@
 # snapotter-rs
 
 Portage Rust de [SnapOtter](https://github.com/snapotter-hq/SnapOtter), la
-boite a outils de fichiers auto-hebergee (320 outils : images, PDF, video,
+boite a outils de fichiers auto-hebergee (303 outils : images, PDF, video,
 audio, documents, archives), avec IA locale.
 
-**Mesures sur le LXC-Labo : 602,5 Mio de RAM et 8,28 Go d'image pour l'amont,
-9,2 Mio et 726 Mo pour le port Rust.**
-L'amont fait tourner Node + PostgreSQL 17 + Redis 8 + un sidecar Python, soit
-**412 Mio de RAM** pour un conteneur de 8,28 Go. Ce port remplace le tout par
-un binaire Rust : SQLite, file de jobs in-process, memes binaires systeme.
+**Mesures sur le LXC-Labo, conteneurs lances cote a cote : 602 a 690 Mio de
+RAM et 8,28 Go d'image pour l'amont, 4 a 17 Mio et 776 Mo pour le port Rust.**
+L'amont fait tourner Node + PostgreSQL 17 + Redis 8 + un sidecar Python ;
+ce port remplace le tout par un binaire Rust : SQLite, file de jobs
+in-process, memes binaires systeme.
 
 ## Etat du portage
 
 | Lot | Contenu | Etat |
 |---|---|---|
 | 0 — Socle | Cargo, axum, SQLite (schema de production), config alignee sur l'amont, scrypt, sessions, roles | **livre** |
-| 1 — Contrat | /api/auth/*, /api/v1/health, /api/v1/tools (catalogue 303 outils, aligne sur l'instance en service), /api/v1/tools/{section}/{outil}, /api/v1/download/*, /api/v1/jobs/* | **livre** |
-| 2 — Moteur d'outils | Cadre d'execution, validation des reglages, format de sortie, progression, file de jobs | **livre** |
-| 3 — Outils image | resize, convert, crop, rotate (angles, miroirs), grayscale, compress + DSL de validation zod-compatible | **en cours** (5/303) |
-| 4 — Outils data / fichiers | base64, convert-case, csv-json, yaml-json, merge-csvs | **livre** (5/303) |
-| 5 — Outils PDF | merge-pdf, split-pdf, rotate-pdf, extract-pages, remove-pages, protect-pdf, unlock-pdf, repair-pdf, linearize-pdf (qpdf) + apercu Ghostscript | **livre** (9/303) |
-| 5 — Outils documents / archives / donnees | LibreOffice, pandoc, zip | a faire |
-| 6 — Surface applicative | fichiers, batch, pipelines, partages, planning, admin, MCP, i18n | a faire |
-| 7 — Front | service du build amont (piste A) ou reecriture Rust (piste B) | **cadrage a trancher** |
-| 8 — Surface applicative | fichiers, batch, pipelines, partages, planning, admin, MCP, i18n | a faire |
+| 1 — Contrat | /api/auth/*, /api/v1/health, /api/v1/tools (catalogue 303 outils), /api/v1/tools/{section}/{outil}, /api/v1/download/*, /api/v1/jobs/* | **livre** |
+| 2 — Moteur d'outils | Cadre d'execution, DSL de validation zod-compatible, sorties multiples, file de jobs in-process | **livre** |
+| 3 — Outils image | resize, convert, crop, rotate (angles, miroirs), grayscale, compress | **livre** (6/303) |
+| 4 — Outils data / fichiers | base64, convert-case, csv-json, yaml-json, merge-csvs, create-zip, extract-zip, merge-text | **livre** (8/303) |
+| 5 — Outils PDF | merge-pdf, split-pdf, rotate-pdf, extract-pages, remove-pages, protect-pdf, unlock-pdf, repair-pdf, linearize-pdf, pdf-to-image, image-to-pdf (qpdf + Ghostscript + apercus) | **livre** (11/303) |
+| 6 — Outils video / audio | convert, resize, rotate, mute, merge, compress, vitesse, decoupe, fondu, silences, normalisation, GIF, sous-titres, forme d'onde, sonnerie, metadonnees | **livre** (26/303) |
+| 7 — Presets de conversion | 112 outils derives des outils de base (jpg-to-png, m4a-to-mp3, mp4-to-gif, compress-image-to-100kb...) | **livre** (112/303) |
+| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets) | **livre** |
+| 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (8,7 Mo), compose de deploiement | **livre** |
+| 10 — Outils restants | filtres et effets image, collages, filigranes, OCR, pdfcpu, LibreOffice, pandoc, sous-titres video | a faire (~140) |
+| 11 — Surface applicative | fichiers, batch, pipelines, partages, planning, admin, MCP, i18n | a faire |
+| 12 — Front | service du build amont (piste A) ou reecriture Rust (piste B) | **cadrage a trancher** |
+| 13 — Publication GitHub | depot public AGPL-3.0 avec attribution | a faire |
 
 ## Demarrage
 
@@ -39,11 +43,23 @@ Les variables d'environnement sont celles de l'amont (`DATA_DIR`, `PORT`,
 `DEFAULT_LOCALE`, `BASE_PATH`, ...) : un basculement de conteneur ne
 change rien au compose.
 
+## Verification
+
+```bash
+# l'instance de reference (amont) et le port Rust lances cote a cote
+SNAP_UPSTREAM_URL=http://192.168.1.8:8090 \
+SNAP_RUST_URL=http://192.168.1.8:8092 \
+SNAP_UPSTREAM_USERNAME=... SNAP_UPSTREAM_PASSWORD=... \
+SNAP_RUST_USERNAME=... SNAP_RUST_PASSWORD=... \
+  python3 scripts/parity/compare.py
+```
+
 ## Documentation
 
-- `SPEC.md` — specification du portage (contrat, schema, strategie).
+- `SPEC.md` — specification du portage (contrat, schema, strategie, ecarts).
 - `tools/extract-registry.mts` — regenere `src/tools/registry.json` a
-  partir du depot amont (`npx tsx tools/extract-registry.mts <chemin>`).
+  partir de la source de l'amont.
+- `scripts/parity/compare.py` — harnais de parite amont / port Rust.
 
 ## Licence
 
