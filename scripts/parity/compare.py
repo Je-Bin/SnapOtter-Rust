@@ -688,6 +688,27 @@ def main():
     compare_tool("audio", "audio-channels", {"mode": "stereo-to-mono"}, audio_sample,
                  "audio/audio-channels")
     compare_tool("audio", "pitch-shift", {"semitones": 2}, audio_sample, "audio/pitch-shift")
+    compare_tool("video", "watermark-video", {"text": "CONFIDENTIEL", "position": "br"},
+                 video_sample, "video/watermark-video")
+    compare_tool("video", "video-to-webp", {"fps": 6, "width": 160}, video_sample,
+                 "video/video-to-webp")
+    compare_tool("audio", "noise-reduction", {"strength": "medium"}, audio_sample,
+                 "audio/noise-reduction")
+    compare_tool("audio", "split-audio", {"mode": "parts", "parts": 2}, audio_sample,
+                 "audio/split-audio")
+    compare_tool("video", "images-to-video", {"secondsPerImage": 1, "fps": 10},
+                 [sample, sample], "video/images-to-video")
+    gif_sample = {"name": "sample.gif", "data": open("/tmp/snaptest/sample.gif", "rb").read(),
+                  "type": "image/gif"}
+    compare_tool("image", "gif-webp", {"quality": 80}, gif_sample, "image/gif-webp")
+    srt_sample = {"name": "sample.srt", "data": open("/tmp/snaptest/sample.srt", "rb").read(),
+                  "type": "application/x-subrip"}
+    compare_tool("video", "convert-subtitles", {"format": "vtt"}, srt_sample,
+                 "video/convert-subtitles")
+    compare_tool("video", "embed-subtitles", {"language": "eng"},
+                 [video_sample, srt_sample], "video/embed-subtitles")
+    compare_tool("video", "burn-subtitles", {"fontSize": 24}, [video_sample, srt_sample],
+                 "video/burn-subtitles")
     compare_tool("audio", "merge-audio", {}, [audio_sample, audio_sample], "audio/merge-audio")
     compare_tool("video", "compress-video", {"quality": "strong"}, video_sample,
                  "video/compress-video")

@@ -16,6 +16,7 @@ pub mod image_filters;
 pub mod image_ops2;
 pub mod image_ops3;
 pub mod media_extra;
+pub mod media_more;
 pub mod media_ops;
 pub mod media_ops2;
 pub mod media_ops3;
@@ -245,6 +246,17 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils video, audio et sous-titres supplementaires.
+        "watermark-video" => Some(Arc::new(media_more::WatermarkVideo)),
+        "video-to-webp" => Some(Arc::new(media_more::VideoToWebp)),
+        "video-to-avif" => Some(Arc::new(media_more::VideoToAvif)),
+        "noise-reduction" => Some(Arc::new(media_more::NoiseReduction)),
+        "split-audio" => Some(Arc::new(media_more::SplitAudio)),
+        "images-to-video" => Some(Arc::new(media_more::ImagesToVideo)),
+        "gif-webp" => Some(Arc::new(media_more::GifWebp)),
+        "convert-subtitles" => Some(Arc::new(media_more::ConvertSubtitles)),
+        "embed-subtitles" => Some(Arc::new(media_more::EmbedSubtitles)),
+        "burn-subtitles" => Some(Arc::new(media_more::BurnSubtitles)),
         // Outils video et audio supplementaires (ffmpeg).
         "crop-video" => Some(Arc::new(media_extra::CropVideo)),
         "change-fps" => Some(Arc::new(media_extra::ChangeFps)),

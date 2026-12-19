@@ -52,7 +52,7 @@ fn map_pixels(image: &DynamicImage, func: impl Fn([u8; 3]) -> [u8; 3]) -> RgbIma
 }
 
 /// Execute ImageMagick sur un fichier et rend les octets produits.
-fn magick_run(
+pub fn magick_run(
     input: &PathBuf,
     args: &[String],
     output_extension: &str,

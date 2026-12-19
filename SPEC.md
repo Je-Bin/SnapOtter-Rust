@@ -219,6 +219,16 @@ d'images en archive ZIP.
 Le canevas de padding est calcule comme en amont : la plus grande
 dimension est respectee et les deux cotes sont rendues paires.
 
+### Outils video, audio et sous-titres supplementaires portes
+
+Dix autres outils video et audio sont portes : filigrane video
+(`drawtext` avec la couleur au format `0xRRGGBB@opacite`), WebP et AVIF
+animés, reduction de bruit (`afftdn=nr=...:nf=-50`), decoupe audio en
+morceaux de temps ou de silence, diaporama d'images (une entree par
+image, concatenees), conversion GIF/WebP par ImageMagick, conversion de
+sous-titres (SRT, VTT, ASS) par ffmpeg, incrustation et pose de
+sous-titres.
+
 ### Les erreurs de traitement
 
 L'amont repond `422 UNPROCESSABLE_ENTITY` avec `{ error: "Processing
