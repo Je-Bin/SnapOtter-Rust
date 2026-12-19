@@ -6,6 +6,7 @@
 //! Le port Rust garde la meme decomposition : chaque outil est un gestionnaire
 //! qui recoit un contexte et rend un resultat.
 
+pub mod data_ops;
 pub mod image_family;
 pub mod image_ops;
 pub mod registry;
@@ -47,6 +48,18 @@ impl ToolContext {
 }
 
 /// Resultat d'un outil.
+///
+/// Deux formes, comme en amont : un fichier a telecharger, ou une reponse
+/// JSON directe (base64, convert-case).
+#[derive(Debug, Clone)]
+pub enum ToolOutcome {
+    /// Un fichier produit.
+    File(ToolOutput),
+    /// Une reponse JSON renvoyee telle quelle (mode, result).
+    Json(serde_json::Value),
+}
+
+/// Fichier produit par un outil.
 #[derive(Debug, Clone)]
 pub struct ToolOutput {
     pub filename: String,
@@ -138,7 +151,7 @@ impl std::fmt::Display for ToolError {
 impl std::error::Error for ToolError {}
 
 /// Resultat d'un handler d'outil.
-pub type ToolResult = Result<ToolOutput, ToolError>;
+pub type ToolResult = Result<ToolOutcome, ToolError>;
 
 /// Gestionnaire d'un outil.
 pub trait ToolHandler: Send + Sync {
@@ -147,6 +160,11 @@ pub trait ToolHandler: Send + Sync {
 
     /// Execute l'outil.
     fn run(&self, ctx: &ToolContext) -> ToolResult;
+
+    /// L'outil repond-il par un JSON direct plutot que par un fichier ?
+    fn returns_json(&self) -> bool {
+        false
+    }
 }
 
 /// Trouve le gestionnaire d'un outil par son identifiant.
@@ -158,6 +176,8 @@ pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "rotate" => Some(Arc::new(image_family::Rotate)),
         "grayscale" => Some(Arc::new(image_family::Grayscale)),
         "compress" => Some(Arc::new(image_family::Compress)),
+        "base64" => Some(Arc::new(data_ops::Base64)),
+        "convert-case" => Some(Arc::new(data_ops::ConvertCase)),
         _ => None,
     }
 }

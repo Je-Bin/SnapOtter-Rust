@@ -225,7 +225,7 @@ async fn execute_job(
     };
 
     match handler.run(&ctx) {
-        Ok(output) => {
+        Ok(tools::ToolOutcome::File(output)) => {
             let stored = runner
                 .storage
                 .write_job_output(job_id, &output.filename, &output.data)
@@ -243,6 +243,18 @@ async fn execute_job(
                 Some(&outputs),
                 None,
                 Some(output.data.len() as i64),
+                Some(started.elapsed().as_millis() as i64),
+            );
+        }
+        Ok(tools::ToolOutcome::Json(_value)) => {
+            // Un outil JSON direct n'a pas de sortie fichier.
+            let _ = finish_job(
+                &runner.db,
+                job_id,
+                STATUS_COMPLETED,
+                None,
+                None,
+                None,
                 Some(started.elapsed().as_millis() as i64),
             );
         }

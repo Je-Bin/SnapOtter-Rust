@@ -109,6 +109,8 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/auth/logout"), post(logout))
         .route(&format!("{base}/api/auth/me"), get(me))
         .route(&format!("{base}/api/v1/tools"), get(tools_catalog))
+        .route(&format!("{base}/api/v1/tools/files/base64"), post(json_base64))
+        .route(&format!("{base}/api/v1/tools/files/convert-case"), post(json_convert_case))
         .route(&format!("{base}/api/v1/tools/{{section}}/{{tool_id}}"), post(run_tool))
         .route(&format!("{base}/api/v1/download/{{job_id}}/{{filename}}"), get(download))
         .route(&format!("{base}/api/v1/jobs/{{job_id}}"), get(job_status))
@@ -439,7 +441,7 @@ async fn run_tool(
             scratch_dir,
             report: Box::new(|_percent, _stage| {}),
         };
-        let output = handler.run(&ctx).map_err(|err| match err.kind {
+        let outcome = handler.run(&ctx).map_err(|err| match err.kind {
             tools::ToolErrorKind::InvalidInput => {
                 if let Some(path) = err.path.as_deref() {
                     ApiError::invalid_settings(Some(path), &err.message)
@@ -459,6 +461,15 @@ async fn run_tool(
             ),
             tools::ToolErrorKind::Failed => ApiError::internal(err.message),
         })?;
+
+        // Certains outils (base64, convert-case) repondent par un JSON direct,
+        // sans fichier a telecharger.
+        let output = match outcome {
+            tools::ToolOutcome::Json(value) => {
+                return Ok((StatusCode::OK, Json(value)).into_response());
+            }
+            tools::ToolOutcome::File(output) => output,
+        };
 
         state
             .storage
@@ -552,4 +563,70 @@ async fn job_status(
     jobs::job_state(&state.db, &job_id)
         .map(Json)
         .ok_or_else(|| ApiError::not_found("Job not found"))
+}
+
+/// Outil JSON : base64 (corps JSON, reponse JSON).
+async fn json_base64(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    run_json_tool(state, headers, "base64", body).await
+}
+
+/// Outil JSON : convert-case (corps JSON, reponse JSON).
+async fn json_convert_case(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    run_json_tool(state, headers, "convert-case", body).await
+}
+
+/// Execute un outil dont le contrat est JSON (corps JSON, reponse JSON).
+async fn run_json_tool(
+    state: AppState,
+    headers: HeaderMap,
+    tool_id: &str,
+    body: Value,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "tools:use") {
+        return Err(ApiError::forbidden("Missing permission: tools:use"));
+    }
+    let Some(handler) = tools::handler(tool_id) else {
+        return Err(ApiError::not_found(format!("Unknown tool: {tool_id}")));
+    };
+    let scratch_dir = state.cfg.workspace_dir.join(format!("json-{tool_id}"));
+    let ctx = ToolContext {
+        job_id: Uuid::new_v4().to_string(),
+        inputs: Vec::new(),
+        settings: body,
+        scratch_dir,
+        report: Box::new(|_percent, _stage| {}),
+    };
+    let outcome = handler.run(&ctx).map_err(|err| match err.kind {
+        tools::ToolErrorKind::InvalidInput => {
+            if let Some(path) = err.path.as_deref() {
+                ApiError::invalid_settings(Some(path), &err.message)
+            } else if let Some(code) = err.code.as_deref() {
+                ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST", err.message)
+                    .with_code(code)
+            } else {
+                ApiError::bad_request(err.message)
+            }
+        }
+        tools::ToolErrorKind::Unsupported => ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "FEATURE_UNAVAILABLE",
+            err.message,
+        ),
+        tools::ToolErrorKind::Failed => ApiError::internal(err.message),
+    })?;
+    match outcome {
+        tools::ToolOutcome::Json(value) => Ok((StatusCode::OK, Json(value)).into_response()),
+        tools::ToolOutcome::File(_) => Err(ApiError::internal(
+            "This tool answers with JSON, not a file",
+        )),
+    }
 }

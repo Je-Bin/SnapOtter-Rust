@@ -10,7 +10,7 @@ use image::{DynamicImage, ImageFormat, ImageReader};
 use serde_json::Value;
 
 use super::schema::{self, Field, FieldKind};
-use super::{ToolContext, ToolError, ToolErrorKind, ToolHandler, ToolOutput, ToolResult};
+use super::{ToolContext, ToolError, ToolErrorKind, ToolHandler, ToolOutcome, ToolOutput, ToolResult};
 
 /// Decode une image en memoire.
 fn decode(data: &[u8]) -> Result<DynamicImage, ToolError> {
@@ -161,13 +161,13 @@ impl ToolHandler for Crop {
         let data = encode(&output, format, None)?;
         let (extension, content_type) = format_info(format);
 
-        Ok(ToolOutput {
+        Ok(ToolOutcome::File(ToolOutput {
             filename: replace_extension(&input.filename, extension),
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
             result: Value::Null,
-        })
+        }))
     }
 }
 
@@ -294,13 +294,13 @@ impl ToolHandler for Rotate {
         let data = encode(&output, format, None)?;
         let (extension, content_type) = format_info(format);
 
-        Ok(ToolOutput {
+        Ok(ToolOutcome::File(ToolOutput {
             filename: replace_extension(&input.filename, extension),
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
             result: Value::Null,
-        })
+        }))
     }
 }
 
@@ -332,13 +332,13 @@ impl ToolHandler for Grayscale {
         let data = encode(&output, format, None)?;
         let (extension, content_type) = format_info(format);
 
-        Ok(ToolOutput {
+        Ok(ToolOutcome::File(ToolOutput {
             filename: replace_extension(&input.filename, extension),
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
             result: Value::Null,
-        })
+        }))
     }
 }
 
@@ -389,12 +389,12 @@ impl ToolHandler for Compress {
         let data = encode(&img, format, quality)?;
         let (extension, content_type) = format_info(format);
 
-        Ok(ToolOutput {
+        Ok(ToolOutcome::File(ToolOutput {
             filename: replace_extension(&input.filename, extension),
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
             result: Value::Null,
-        })
+        }))
     }
 }

@@ -11,7 +11,7 @@ use std::io::Cursor;
 use image::{imageops::FilterType, DynamicImage, ImageFormat, ImageReader};
 use serde_json::Value;
 
-use super::{
+use super::{ToolOutcome, 
     bool_setting, enum_setting, number_setting, string_setting, ToolContext, ToolError,
     ToolHandler, ToolInput, ToolOutput, ToolResult,
 };
@@ -380,14 +380,14 @@ impl ToolHandler for Resize {
         let data = encode(&output, format)?;
         let (extension, content_type) = format_info(format);
 
-        Ok(ToolOutput {
+        Ok(ToolOutcome::File(ToolOutput {
             filename: replace_extension(&input.filename, extension),
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
             // L'amont n'ajoute pas de champs au resultat pour resize.
             result: serde_json::json!({}),
-        })
+        }))
     }
 }
 
@@ -411,13 +411,13 @@ impl ToolHandler for Convert {
         let data = encode(&img, format)?;
         let (extension, content_type) = format_info(format);
 
-        Ok(ToolOutput {
+        Ok(ToolOutcome::File(ToolOutput {
             filename: replace_extension(&input.filename, extension),
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
             result: serde_json::json!({}),
-        })
+        }))
     }
 }
 
