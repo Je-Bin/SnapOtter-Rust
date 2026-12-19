@@ -112,10 +112,11 @@ pub fn bundle_for_tool(tool_id: &str) -> Option<&'static Bundle> {
 
 /// Packs presents sur cette instance.
 ///
-/// L'OCR est embarque dans l'image (tesseract) ; les modeles IA ne le sont
-/// pas, comme sur l'instance en service.
+/// Aucun : comme sur l'instance en service, les modeles IA ne sont pas
+/// installes. Le niveau rapide de l'OCR fonctionne malgre tout, car il
+/// s'appuie sur Tesseract, embarque dans l'image.
 pub fn installed_bundles() -> &'static [&'static str] {
-    &["ocr"]
+    &[]
 }
 
 /// Le pack est-il installe ?

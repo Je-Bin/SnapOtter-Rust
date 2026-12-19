@@ -355,7 +355,71 @@ def compare_settings():
     return verdict
 
 
-def compare_get(path, label, compare_values=True):
+def compare_session():
+    """Compare la session courante, vue avec le meme role des deux cotes.
+
+    L'identifiant du compte et la date d'expiration sont propres a
+    l'instance : ils ne sont pas compares.
+    """
+    bodies = {}
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, os.environ.get("SNAP_RUST_USER_TOKEN"))):
+        request = urllib.request.Request(
+            base + "/api/auth/session",
+            headers={"Authorization": "Bearer " + token},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                bodies[name] = json.loads(response.read())
+        except Exception as err:
+            bodies[name] = {"_error": str(err)}
+    for body in bodies.values():
+        if isinstance(body.get("user"), dict):
+            body["user"].pop("id", None)
+        body.pop("expiresAt", None)
+    identique = bodies.get("amont") == bodies.get("rust")
+    verdict = "OK" if identique else "ECART"
+    print("[%s] %-28s %s" % (verdict, "auth/session",
+                             json.dumps(bodies.get("rust"), ensure_ascii=False)[:180]))
+    return verdict
+
+
+def compare_features():
+    """Compare la liste des packs de fonctions.
+
+    Les tailles de telechargement et d'installation dependent de l'instance :
+    elles ne sont pas comparees, contrairement au reste de la fiche.
+    """
+    bodies = {}
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+        request = urllib.request.Request(
+            base + "/api/v1/features",
+            headers={"Authorization": "Bearer " + token},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                bodies[name] = json.loads(response.read())
+        except Exception as err:
+            bodies[name] = {"_error": str(err)}
+    for body in bodies.values():
+        for bundle in body.get("bundles", []) or []:
+            for key in ("downloadBytes", "installedBytes", "installedVersion",
+                        "missingDownloadBytes", "compatibility", "compatibilityReason",
+                        "availableQualities", "requiredMemoryBytes",
+                        "effectiveMemoryBytes", "selectedTarget",
+                        "healthyGeneration", "error"):
+                bundle.pop(key, None)
+    identique = bodies.get("amont") == bodies.get("rust")
+    verdict = "OK" if identique else "ECART"
+    print("[%s] %-28s %s" % (verdict, "features",
+                             json.dumps(bodies.get("rust"), ensure_ascii=False)[:180]))
+    return verdict
+
+
+def compare_get(path, label, compare_values=True, ignore_paths=()):
     """Compare une route GET entre l'amont et le port Rust."""
     results = {}
     for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
@@ -375,6 +439,18 @@ def compare_get(path, label, compare_values=True):
                 results[name] = {"status": err.code, "corps": {}}
         except Exception as err:
             results[name] = {"status": 0, "corps": {"_error": str(err)}}
+    for body in (results["amont"]["corps"], results["rust"]["corps"]):
+        for dotted in ignore_paths:
+            parts = dotted.split(".")
+            target = body
+            for part in parts[:-1]:
+                if isinstance(target, dict) and part in target:
+                    target = target[part]
+                else:
+                    target = None
+                    break
+            if isinstance(target, dict) and parts[-1] in target:
+                del target[parts[-1]]
     if compare_values:
         identique = results["amont"] == results["rust"]
     else:
@@ -852,8 +928,8 @@ def main():
 
     # Surface applicative : routes GET comparees entre l'amont et le port.
     compare_get("/api/v1/config/auth", "config/auth")
-    compare_get("/api/auth/session", "auth/session")
-    compare_get("/api/v1/features", "features")
+    compare_session()
+    compare_features()
     compare_get("/api/v1/config/locale", "config/locale")
     compare_get("/api/v1/preferences", "preferences")
     compare_settings()

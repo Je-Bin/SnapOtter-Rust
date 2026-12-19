@@ -465,20 +465,54 @@ pub async fn list_features(
         .iter()
         .map(|bundle| {
             let installed = crate::feature_status::bundle_is_installed(bundle.id);
-            json!({
+            let mut fiche = json!({
                 "id": bundle.id,
                 "name": bundle.name,
                 "description": bundle.description,
                 "status": if installed { "installed" } else { "not_installed" },
                 "installedVersion": if installed { Value::String("bundled".to_string()) } else { Value::Null },
                 "estimatedSize": bundle.estimated_size,
+                // Tailles propres a l'instance : le port n'installe pas de
+                // pack, elles ne sont donc pas connues.
+                "downloadBytes": Value::Null,
+                "installedBytes": Value::Null,
                 "enablesTools": bundle.enables_tools,
                 "progress": Value::Null,
                 "error": Value::Null,
-            })
+            });
+            // Le pack OCR a un runtime portable : il porte en plus les
+            // informations de compatibilite, absentes des autres packs.
+            if bundle.id == "ocr" {
+                let extra = json!({
+                    "missingDownloadBytes": Value::Null,
+                    "compatibility": Value::Null,
+                    "compatibilityReason": Value::Null,
+                    "availableQualities": Value::Null,
+                    "requiredMemoryBytes": Value::Null,
+                    "effectiveMemoryBytes": Value::Null,
+                    "selectedTarget": Value::Null,
+                    "healthyGeneration": Value::Null,
+                });
+                if let (Some(target), Some(source)) = (fiche.as_object_mut(), extra.as_object()) {
+                    for (name, value) in source {
+                        target.insert(name.clone(), value.clone());
+                    }
+                }
+            }
+            fiche
         })
         .collect();
-    Ok(axum::Json(json!({ "bundles": bundles, "upscaleCpuMaxMp": Value::Null })).into_response())
+    // Le port n'a pas de GPU : l'agrandissement est plafonne par le CPU,
+    // comme sur l'instance en service (4 megapixels par defaut).
+    let upscale_cpu_max_mp = std::env::var("SNAPOTTER_UPSCALE_CPU_MAX_MP")
+        .ok()
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .unwrap_or(4);
+    Ok(axum::Json(json!({
+        "bundles": bundles,
+        "upscaleCpuMaxMp": upscale_cpu_max_mp,
+    }))
+    .into_response())
 }
 
 /// GET /api/v1/files : la bibliotheque de fichiers de l'utilisateur.

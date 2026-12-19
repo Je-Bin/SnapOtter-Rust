@@ -229,6 +229,14 @@ image, concatenees), conversion GIF/WebP par ImageMagick, conversion de
 sous-titres (SRT, VTT, ASS) par ffmpeg, incrustation et pose de
 sous-titres.
 
+### Les packs de fonctions : etat reel
+
+Sur l'instance en service, **aucun** pack IA n'est installe : le niveau
+rapide de l'OCR fonctionne malgre tout, car il s'appuie sur Tesseract, present
+dans l'image. Les dix-huit outils qui exigent un pack repondent donc 501, et
+la fiche des packs (`GET /api/v1/features`) les annonce tous comme non
+installes. Le port reproduit cet etat.
+
 ### Les erreurs de traitement
 
 L'amont repond `422 UNPROCESSABLE_ENTITY` avec `{ error: "Processing
