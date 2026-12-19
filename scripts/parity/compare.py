@@ -568,7 +568,11 @@ def compare_json_body_tool(path, body, label):
         verdict = "OK" if (meme_statut and memes_cles and ecart.get("ecart_moyen", 255) <= 2.0) else "ECART"
     else:
         verdict = "OK" if (meme_statut and memes_cles) else "ECART"
-    print("[%s] %-28s %s" % (verdict, label, json.dumps(results, ensure_ascii=False)))
+    # Un ecart de contrat (statut HTTP ou cles de reponse) se distingue
+    # d un ecart de rendu : le resume doit le dire explicitement.
+    nature = "contrat" if not (meme_statut and memes_cles) else "rendu"
+    print("[%s] %-28s %s" % (verdict, "%s (%s)" % (label, nature),
+                           json.dumps(results, ensure_ascii=False)))
     return verdict
 
 
@@ -679,7 +683,11 @@ def compare_tool(section, tool, settings, sample, label):
         verdict = "PARTIEL"
     else:
         verdict = "ECART"
-    print("[%s] %-28s %s" % (verdict, label, json.dumps(results, ensure_ascii=False)))
+    # Un ecart de contrat (statut HTTP ou cles de reponse) se distingue
+    # d un ecart de rendu : le resume doit le dire explicitement.
+    nature = "contrat" if not (meme_statut and memes_cles) else "rendu"
+    print("[%s] %-28s %s" % (verdict, "%s (%s)" % (label, nature),
+                           json.dumps(results, ensure_ascii=False)))
     return verdict
 
 

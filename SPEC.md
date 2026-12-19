@@ -150,8 +150,8 @@ points par pouce), comme en amont.
 ### Ecarts connus (mesures par le harnais)
 
 Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
-entre l instance en service et le port : 199 sont identiques, 5 sont
-proches (difference de rendu) et 4 different par le moteur employe.
+entre l instance en service et le port : 200 sont identiques, 5 sont
+proches (difference de rendu) et 3 different par le moteur employe.
 
 | Cas | Amont | Rust | Ecart |
 |---|---|---|---|
@@ -165,7 +165,7 @@ proches (difference de rendu) et 4 different par le moteur employe.
 | video-speed | ffmpeg du conteneur amont | ffmpeg du port | duree de 1,6 s contre 1,5 s |
 | beautify | sharp + SVG | crate image + ImageMagick | fond, marge et angle conformes, ombre et anticrenelage differents |
 | chart-maker (barres, secteurs) | SVG + sharp (librsvg) | SVG + ImageMagick (librsvg) | memes donnees, meme geometrie, rendu de police different |
-| meme-generator | contours SVG | ImageMagick | la mise en page est identique, le rendu des lettres differe |
+| meme-generator | contours SVG | ImageMagick | **identique** : meme mise en page, meme rendu des lettres |
 | qr-generate | npm qrcode | qrencode | la matrice encodee est valide et se decode, mais le module choisi peut differer |
 
 Les differences residuelles viennent du noyau de reechantillonnage : sharp
