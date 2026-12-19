@@ -59,7 +59,11 @@ pub fn apply_mask(image: &mut RgbaImage, mask: &RgbaImage) {
 }
 
 /// Composition "over" d une couche sur une toile, comme la composition de
-/// sharp.
+/// sharp (qui travaille en espace premultiplie).
+///
+/// La couleur du resultat est renormalisee par l alpha final : poser une
+/// couche sur un fond transparent conserve la couleur de la couche, au lieu
+/// de la premultiplier par son alpha.
 pub fn overlay(canvas: &mut RgbaImage, layer: &RgbaImage, left: i64, top: i64) {
     for (x, y, pixel) in layer.enumerate_pixels() {
         let cx = x as i64 + left;
@@ -67,17 +71,21 @@ pub fn overlay(canvas: &mut RgbaImage, layer: &RgbaImage, left: i64, top: i64) {
         if cx < 0 || cy < 0 || cx >= canvas.width() as i64 || cy >= canvas.height() as i64 {
             continue;
         }
-        let alpha = pixel.0[3] as f32 / 255.0;
-        if alpha <= 0.0 {
+        let alpha_s = pixel.0[3] as f32 / 255.0;
+        if alpha_s <= 0.0 {
             continue;
         }
         let base = canvas.get_pixel(cx as u32, cy as u32).0;
+        let alpha_b = base[3] as f32 / 255.0;
+        let alpha_o = alpha_s + alpha_b * (1.0 - alpha_s);
         let mut out = [0u8; 4];
-        for channel in 0..4 {
-            out[channel] = (pixel.0[channel] as f32 * alpha + base[channel] as f32 * (1.0 - alpha))
-                .round()
-                .clamp(0.0, 255.0) as u8;
+        for channel in 0..3 {
+            let value = (pixel.0[channel] as f32 * alpha_s
+                + base[channel] as f32 * alpha_b * (1.0 - alpha_s))
+                / alpha_o.max(f32::EPSILON);
+            out[channel] = value.round().clamp(0.0, 255.0) as u8;
         }
+        out[3] = (alpha_o * 255.0).round().clamp(0.0, 255.0) as u8;
         canvas.put_pixel(cx as u32, cy as u32, image::Rgba(out));
     }
 }

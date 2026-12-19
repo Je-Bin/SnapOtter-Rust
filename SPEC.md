@@ -153,20 +153,19 @@ Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
 entre l instance en service et le port : **les 208 sont identiques**, fichier
 produit compris : les sorties PNG sont comparees pixel par pixel, les
 sorties JPEG, video et PDF par leur structure. Aucun cas ne diverge sur
-le contrat HTTP. Trois cas ont un ecart de rendu sous le seuil du harnais
-(anticrenelage du bord d une decoupe, echantillonnage du collage) : le
-tableau ci-dessous les detaille.
+le contrat HTTP. Quatre cas gardent un ecart de rendu sous le seuil du
+harnais (arrondi de composition, anticrenelage, echantillonnage du collage) :
+le tableau ci-dessous les detaille.
 
 | Cas | Amont | Rust | Ecart |
 |---|---|---|---|
 | resize (cover, contain, fill, inside, outside, pourcentage) | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
 | crop 32x32, 40 % | libvips | crate image | **0,0 / 0** (identique) |
-| crop 32x32, 40 % | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 45 | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
 | lqip-placeholder | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
 | compose (melange multiply) | sharp (libvips) | crate `image`, melange W3C | **0,261 / 1** (arrondi du melange) |
-| circle-crop, rounded-crop | sharp (SVG) + librsvg | librsvg (rsvg-convert) + crate `image` | moyen 1,22 et 0,458 (anticrenelage du bord : le librsvg embarque par sharp n est pas celui de Debian) |
+| circle-crop, rounded-crop | sharp (SVG) + librsvg | librsvg (rsvg-convert) + crate `image` | **0,0 / 2** (arrondi de la composition) |
 | histogram | SVG + sharp (librsvg) | SVG + rsvg-convert (librsvg) | **0,0 / 0** (identique) |
 | collage | sharp (libvips) | crate `image`, 23 modeles transcrits de l amont | moyen 0,337 (echantillonnage du redimensionnement des images) |
 | ocr (image) | Tesseract, deux familles de langues comparees (latin et CJK) | Tesseract, memes deux familles comparees | **identique** : l amont ne se fie pas a la detection de script de Tesseract, qui echoue sous dix caracteres, mais compare les deux lectures |

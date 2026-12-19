@@ -633,60 +633,22 @@ fn round_corners(image: &mut RgbaImage, radius: u32) {
     round_corners_manual(image, radius);
 }
 
-/// Coins arrondis : masque SVG rendu par librsvg, comme l'amont.
+/// Coins arrondis : masque SVG rendu par librsvg, comme l amont.
 fn round_corners_svg(image: &mut RgbaImage, radius: u32) -> bool {
     let (width, height) = (image.width(), image.height());
     let limit = (width.min(height) / 2) as f64;
     let radius = (radius as f64).min(limit);
-    let Some(binary) = super::procs::which("rsvg-convert") else {
-        return false;
-    };
-    let dir = std::env::temp_dir().join(format!("snapotter-mask-{}", uuid::Uuid::new_v4()));
-    if std::fs::create_dir_all(&dir).is_err() {
-        return false;
-    }
-    let svg_path = dir.join("mask.svg");
-    let png_path = dir.join("mask.png");
     let svg = format!(
         "<svg width=\"{width}\" height=\"{height}\"><rect x=\"0\" y=\"0\" width=\"{width}\" \
          height=\"{height}\" rx=\"{radius}\" ry=\"{radius}\" fill=\"white\"/></svg>"
     );
-    if std::fs::write(&svg_path, svg.as_bytes()).is_err() {
-        let _ = std::fs::remove_dir_all(&dir);
-        return false;
-    }
-    let rendered = std::process::Command::new(binary)
-        .arg("-o")
-        .arg(&png_path)
-        .arg(&svg_path)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    let mask = std::fs::read(&png_path).ok();
-    let _ = std::fs::remove_dir_all(&dir);
-    if !rendered {
-        return false;
-    }
-    let Some(mask) = mask else {
+    let Ok(mask) = super::masks::render(&svg) else {
         return false;
     };
-    let Ok(decoded) = super::image_ops2::decode(&mask) else {
-        return false;
-    };
-    let mask = decoded.to_rgba8();
     if mask.width() != width || mask.height() != height {
         return false;
     }
-    // Composition "dest-in" : l alpha de l image est multiplie par celui du
-    // masque, la couleur ne change pas.
-    for (x, y, pixel) in image.enumerate_pixels_mut() {
-        let mask_alpha = mask.get_pixel(x, y).0[3] as u32;
-        let alpha = pixel.0[3] as u32;
-        pixel.0[3] = ((alpha * mask_alpha) / 255) as u8;
-    }
+    super::masks::apply_mask(image, &mask);
     true
 }
 

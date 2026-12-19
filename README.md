@@ -105,6 +105,16 @@ python3 scripts/migrate/instance.py files --host <hote> --container snapotter --
 Les empreintes de mots de passe sont conservees telles quelles : le
 hachage scrypt de l amont et celui du port sont compatibles, un compte
 migre se connecte avec son mot de passe d origine.
+
+## Ecarts de rendu
+
+Le harnais compare les fichiers produits pixel par pixel. Tout est identique,
+sauf quatre cas qui restent sous son seuil de tolerance (2,0), mesures et
+detailles dans `SPEC.md` : l arrondi du melange de `compose` (0,261),
+`beautify` (0,001), l anticrenelage des decoupes (0,0 avec 2 niveaux
+d ecart au plus) et l echantillonnage du collage (0,337). Les 208 cas du
+harnais, les 41 du contrat, les 6 des en-tetes, les 15 du front et les 418 de
+la surface de routes sont sans ecart.
 ## Documentation
 
 - `SPEC.md` — specification du portage (contrat, schema, strategie, ecarts).
@@ -117,8 +127,12 @@ migre se connecte avec son mot de passe d origine.
   sur 6 cas mesures.
 - `scripts/parity/front_routes.py` — controle des schemas de reponse des
   routes que consomme le front embarque.
-- `scripts/verify.sh` — les quatre controles d un coup (harnais, contrat,
-  en-tetes, schemas du front).
+- `scripts/parity/routes.py` — controle de la surface de routes : les 418 chemins
+  annonces par l openapi.yaml amont sont appeles sur les deux instances et
+  leurs codes de reponse compares.
+- `scripts/verify.sh` — les cinq controles d un coup (harnais, contrat,
+  en-tetes, schemas du front, surface de routes). Il sort en erreur des qu un
+  cas s ecarte.
 - `scripts/build/image.sh` — construction reproductible de l'image (le front
   est versionne, rien n'est extrait du conteneur amont).
 
