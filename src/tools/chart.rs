@@ -1,8 +1,8 @@
 //! Generateur de graphiques (barres, courbes, secteurs).
 //!
 //! L'amont ecrit un SVG a la main puis le rasterise avec sharp (librsvg).
-//! Le port produit le meme SVG et le rend avec ImageMagick (delegue
-//! librsvg), ce qui donne un rendu tres proche.
+//! Le port produit le meme SVG et le rend avec rsvg-convert, c est a dire
+//! la meme bibliotheque, pour un rendu de police identique.
 
 use serde_json::{json, Value};
 
@@ -547,33 +547,49 @@ impl ToolHandler for ChartMaker {
         }
 
         let svg = render_svg(&kind, &title, width, height, &points);
-        let binary = super::image_ops2::magick_binary().ok_or_else(|| {
-            super::procs::missing("ImageMagick", "to render the chart")
-        })?;
         let dir = super::procs::workdir(ctx, "chart");
         let svg_path = dir.join("chart.svg");
         let out_path = dir.join("chart.png");
         std::fs::write(&svg_path, svg.as_bytes()).map_err(|e| ToolError::failed(e.to_string()))?;
-        let mut command = std::process::Command::new(&binary);
-        if binary == "magick" {
-            command.arg("convert");
-        }
-        command
-            .arg("-background")
-            .arg("white")
-            .arg("-density")
-            .arg("96")
-            .arg(&svg_path)
-            .arg("-resize")
-            .arg(format!("{width}x{height}"))
-            // Le PNG garde son canal alpha, comme la sortie de l amont.
-            .arg(&out_path);
-        let output = command
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .output()
-            .map_err(|e| ToolError::failed(format!("ImageMagick: {e}")))?;
+        // L amont rasterise le SVG avec librsvg (sharp s appuie dessus) ;
+        // rsvg-convert utilise la meme bibliotheque, donc le meme rendu de
+        // police. ImageMagick ne sert que de repli.
+        let output = match super::procs::which("rsvg-convert") {
+            Some(binary) => std::process::Command::new(binary)
+                .arg("-o")
+                .arg(&out_path)
+                .arg(&svg_path)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .output()
+                .map_err(|e| ToolError::failed(format!("rsvg-convert: {e}")))?,
+            None => {
+                let binary = super::image_ops2::magick_binary().ok_or_else(|| {
+                    super::procs::missing("librsvg", "to render the chart")
+                })?;
+                let mut command = std::process::Command::new(&binary);
+                if binary == "magick" {
+                    command.arg("convert");
+                }
+                command
+                    .arg("-background")
+                    .arg("white")
+                    .arg("-density")
+                    .arg("96")
+                    .arg(&svg_path)
+                    .arg("-resize")
+                    .arg(format!("{width}x{height}"))
+                    // Le PNG garde son canal alpha, comme la sortie de l amont.
+                    .arg(&out_path);
+                command
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::piped())
+                    .output()
+                    .map_err(|e| ToolError::failed(format!("ImageMagick: {e}")))?
+            }
+        };
         let data = std::fs::read(&out_path).ok();
         if !output.status.success() || data.is_none() {
             return Err(ToolError::unprocessable(

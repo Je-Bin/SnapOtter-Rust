@@ -467,8 +467,10 @@ pas. Les routes publiques sont `/api/v1/health`, `/api/v1/readyz`,
 `/api/v1/config/`, `/api/auth/`, `/api/v1/download/`, `/api/v1/jobs/`,
 `/api/v1/shares/`, `/api/docs`, `/api/v1/openapi.yaml`,
 `/api/v1/openapi.json`, `/api/v1/meme-templates/`,
-`/api/v1/sign-pdf-handoff/` et `/api/v1/scim/` ; tout ce qui n est pas
-`/api/` est public (les fichiers du client).
+`/api/v1/sign-pdf-handoff/` et `/api/v1/scim/` ; tout ce qui n est pas sous `/api/` est public
+(les fichiers du client). Le prefixe de base (BASE_PATH) est retire
+avant la comparaison, afin que les routes publiques restent publiques
+quand l application est servie sous un prefixe.
 
 **Les corps JSON sont lus comme l amont.** Le type de contenu decide :
 absent ou inconnu, la reponse est 415 `Unsupported Media Type` ; `text/plain`
