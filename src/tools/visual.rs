@@ -146,21 +146,30 @@ fn blend_over(
             continue;
         }
         let source = pixel.0;
-        let alpha = source[3] as f32 / 255.0;
-        if alpha <= 0.0 {
+        let alpha_s = source[3] as f32 / 255.0;
+        if alpha_s <= 0.0 {
             continue;
         }
         let target = canvas.get_pixel_mut(cx as u32, cy as u32);
+        let alpha_b = target.0[3] as f32 / 255.0;
+        // Composition conforme a la specification W3C, comme le fait
+        // libvips : le mode de fusion melange la source et le fond, et
+        // l alpha de la source pese sur le melange, pas sur la seule
+        // couleur de la source.
         let blended = blend_pixel(
             [source[0], source[1], source[2]],
             [target.0[0], target.0[1], target.0[2]],
             blend,
         );
         for channel in 0..3 {
-            let value = source[channel] as f32 * alpha + blended[channel] as f32 * (1.0 - alpha);
-            target.0[channel] = value.round().clamp(0.0, 255.0) as u8;
+            let cs = source[channel] as f32 / 255.0;
+            let cb = target.0[channel] as f32 / 255.0;
+            let value = alpha_s * (1.0 - alpha_b) * cs
+                + alpha_s * alpha_b * (blended[channel] as f32 / 255.0)
+                + (1.0 - alpha_s) * alpha_b * cb;
+            target.0[channel] = (value * 255.0).round().clamp(0.0, 255.0) as u8;
         }
-        let out_alpha = alpha + (target.0[3] as f32 / 255.0) * (1.0 - alpha);
+        let out_alpha = alpha_s + alpha_b * (1.0 - alpha_s);
         target.0[3] = (out_alpha * 255.0).round().clamp(0.0, 255.0) as u8;
     }
 }
@@ -197,21 +206,24 @@ fn blend_pixel(source: [u8; 3], target: [u8; 3], mode: &str) -> [u8; 3] {
                     1.0 - 2.0 * (1.0 - a) * (1.0 - b)
                 }
             }
+            // "soft-light" : la source se module sur le fond, comme dans la
+            // specification W3C.
             "soft-light" => {
-                if b <= 0.5 {
-                    a - (1.0 - 2.0 * b) * a * (1.0 - a)
+                if a <= 0.5 {
+                    b - (1.0 - 2.0 * a) * b * (1.0 - b)
                 } else {
-                    let g = if a <= 0.25 {
-                        ((16.0 * a - 12.0) * a + 4.0) * a
+                    let d = if b <= 0.25 {
+                        ((16.0 * b - 12.0) * b + 4.0) * b
                     } else {
-                        a.sqrt()
+                        b.sqrt()
                     };
-                    a + (2.0 * b - 1.0) * (g - a)
+                    b + (2.0 * a - 1.0) * (d - b)
                 }
             }
             "difference" => (a - b).abs(),
             "exclusion" => a + b - 2.0 * a * b,
-            _ => b,
+            // "over" : la source recouvre le fond.
+            _ => a,
         }
     };
     let mut out = [0u8; 3];

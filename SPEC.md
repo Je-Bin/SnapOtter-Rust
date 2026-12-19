@@ -163,6 +163,7 @@ le contrat HTTP.
 | rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 45 | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
 | lqip-placeholder | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
+| compose (melange multiply) | sharp (libvips) | crate `image`, melange W3C | **0,261 / 1** (arrondi du melange) |
 | ocr (image) | Tesseract, deux familles de langues comparees (latin et CJK) | Tesseract, memes deux familles comparees | **identique** : l amont ne se fie pas a la detection de script de Tesseract, qui echoue sous dix caracteres, mais compare les deux lectures |
 | video-speed | ffmpeg 8.1.2 | ffmpeg 8.1.4 | **identique** : le port embarque la meme serie de ffmpeg que l amont |
 | beautify | sharp (libvips) + SVG | libvips + librsvg + crate image | **0,001 / 4** (anticrenelage des angles arrondis) |
@@ -388,7 +389,7 @@ Rust quand l'algorithme est simple (analyseur XML, ecriture XLSX).
 | qr-generate | npm `qrcode` | `qrencode` (binaire) |
 | barcode-generate | npm `bwip-js` | `zint` (binaire) |
 | barcode-read | `zxing-wasm` (ZXing C++) | `zxing-cpp` (ZXing C++, meme moteur) |
-| compose | sharp (libvips) | crate `image`, melange implemente en Rust |
+| compose | sharp (libvips) | crate `image`, melange conforme a la specification W3C |
 | collage | sharp (libvips) | crate `image`, 23 modeles transcrits de l'amont |
 | meme-generator | sharp + SVG | ImageMagick (mesure du texte, dessin, contour) |
 | gif-tools | sharp (libvips) | crate `image` + crate `gif` |

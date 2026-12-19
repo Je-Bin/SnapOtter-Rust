@@ -598,6 +598,9 @@ def compare_tool(section, tool, settings, sample, label):
             elif tool == "watermark-image" and index == 1:
                 # L'amont attend le filigrane dans le champ "watermark".
                 key = "watermark"
+            elif tool == "compose" and index == 1:
+                # L'amont attend l'overlay dans le champ "overlay".
+                key = "overlay"
             else:
                 key = "files[%d]" % index
             files[key] = (one["name"], one["data"], one["type"])
@@ -1107,8 +1110,9 @@ def main():
                     "type": "image/jpeg"}
     gif_sample = {"name": "sample.gif", "data": open("/tmp/snaptest/sample.gif", "rb").read(),
                   "type": "image/gif"}
+    # Un PNG : la sortie est alors un PNG, dont les pixels sont compares.
     compare_tool("image", "compose", {"x": 10, "y": 10, "blendMode": "multiply"},
-                 [photo_sample, photo_sample], "image/compose")
+                 [sample, sample], "image/compose")
     compare_tool("image", "collage", {"templateId": "2-h-equal", "gap": 8},
                  [photo_sample, photo_sample], "image/collage")
     compare_tool("image", "meme-generator",
