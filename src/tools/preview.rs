@@ -69,10 +69,11 @@ pub fn video_poster_preview(buffer: &[u8], scratch_dir: &Path) -> Option<Vec<u8>
     let input = scratch_dir.join("preview-in.mp4");
     let output = scratch_dir.join("preview.webp");
     std::fs::write(&input, buffer).ok()?;
+    // Meme commande que l'amont : premiere image, largeur 480, WebP.
     let status = Command::new(&ffmpeg)
-        .args(["-y", "-i"])
+        .args(["-hide_banner", "-nostdin", "-y", "-ss", "0", "-i"])
         .arg(&input)
-        .args(["-frames:v", "1", "-c:v", "libwebp", "-q:v", "70"])
+        .args(["-frames:v", "1", "-vf", "scale=480:-2"])
         .arg(&output)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

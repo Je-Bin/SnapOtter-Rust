@@ -9,6 +9,7 @@
 pub mod csv_ops;
 pub mod data_ops;
 pub mod image_family;
+pub mod media_ops;
 pub mod pdf_ops;
 pub mod preview;
 pub mod image_ops;
@@ -194,6 +195,15 @@ pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "unlock-pdf" => Some(Arc::new(pdf_ops::UnlockPdf)),
         "repair-pdf" => Some(Arc::new(pdf_ops::RepairPdf)),
         "linearize-pdf" => Some(Arc::new(pdf_ops::LinearizePdf)),
+        "convert-video" => Some(Arc::new(media_ops::ConvertVideo)),
+        "resize-video" => Some(Arc::new(media_ops::ResizeVideo)),
+        "rotate-video" => Some(Arc::new(media_ops::RotateVideo)),
+        "mute-video" => Some(Arc::new(media_ops::MuteVideo)),
+        "volume-adjust" => Some(Arc::new(media_ops::VolumeAdjust)),
+        "extract-audio" => Some(Arc::new(media_ops::ExtractAudio)),
+        "convert-audio" => Some(Arc::new(media_ops::ConvertAudio)),
+        "video-metadata" => Some(Arc::new(media_ops::VideoMetadata)),
+        "audio-metadata" => Some(Arc::new(media_ops::AudioMetadata)),
         _ => None,
     }
 }

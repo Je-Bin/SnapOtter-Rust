@@ -194,6 +194,38 @@ def pdf_pages(blob):
             pass
 
 
+def media_info(blob, suffix):
+    """Structure d'un media (duree, dimensions, codec) via ffprobe."""
+    import subprocess
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
+        handle.write(blob)
+        path = handle.name
+    try:
+        result = subprocess.run(["ffprobe", "-v", "quiet", "-print_format", "json",
+                                 "-show_format", "-show_streams", path],
+                                capture_output=True, timeout=60)
+        data = json.loads(result.stdout.decode() or "{}")
+    except Exception:
+        return None
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    streams = data.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    duration = data.get("format", {}).get("duration")
+    if duration is not None:
+        duration = round(float(duration), 1)
+    return {
+        "duree": duration,
+        "video": None if video is None else [video.get("width"), video.get("height"), video.get("codec_name")],
+        "audio": None if audio is None else [audio.get("codec_name"), audio.get("sample_rate")],
+    }
+
+
 def compare_tool(section, tool, settings, sample, label):
     """Compare un outil multipart. `sample` est un echantillon ou une liste."""
     samples = sample if isinstance(sample, list) else [sample]
@@ -225,6 +257,13 @@ def compare_tool(section, tool, settings, sample, label):
     rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
     ecart = pixel_difference(amont_png, rust_png)
     if amont_png is None and rust_png is None and blobs.get("amont") is not None \
+            and blobs["amont"][4:8] == b"ftyp":
+        # Media : on compare la structure (duree, dimensions, codecs).
+        amont_info = media_info(blobs["amont"], ".mp4")
+        rust_info = media_info(blobs.get("rust") or b"", ".mp4")
+        ecart = {"media_amont": amont_info, "media_rust": rust_info,
+                 "fichier_identique": amont_info == rust_info and amont_info is not None}
+    elif amont_png is None and rust_png is None and blobs.get("amont") is not None \
             and blobs["amont"].startswith(b"%PDF"):
         # PDF : on compare la structure (nombre de pages), pas les octets.
         amont_pages = pdf_pages(blobs["amont"])
@@ -387,6 +426,36 @@ def main():
                  "pdf/protect-pdf")
     compare_tool("pdf", "extract-pages", {"range": "99-100"}, pdf_sample,
                  "pdf/extract-pages hors bornes")
+
+    # Outils video et audio (ffmpeg).
+    video_path = os.environ.get("SNAP_SAMPLE_VIDEO", "/tmp/snaptest/sample.mp4")
+    audio_path = os.environ.get("SNAP_SAMPLE_AUDIO", "/tmp/snaptest/sample.wav")
+    video_sample = {"name": "sample.mp4", "data": open(video_path, "rb").read(),
+                    "type": "video/mp4"}
+    audio_sample = {"name": "sample.wav", "data": open(audio_path, "rb").read(),
+                    "type": "audio/wav"}
+    compare_tool("video", "convert-video", {"format": "mp4"}, video_sample,
+                 "video/convert-video mp4")
+    compare_tool("video", "convert-video", {"format": "webm", "quality": "small"},
+                 video_sample, "video/convert-video webm")
+    compare_tool("video", "resize-video", {"width": 160, "height": 120}, video_sample,
+                 "video/resize-video")
+    compare_tool("video", "resize-video", {"preset": "360p"}, video_sample,
+                 "video/resize-video preset")
+    compare_tool("video", "rotate-video", {"transform": "cw90"}, video_sample,
+                 "video/rotate-video")
+    compare_tool("video", "mute-video", {}, video_sample, "video/mute-video")
+    compare_tool("video", "video-metadata", {}, video_sample, "video/video-metadata")
+    compare_tool("video", "extract-audio", {"format": "mp3"}, video_sample,
+                 "video/extract-audio mp3")
+    compare_tool("audio", "convert-audio", {"format": "mp3"}, audio_sample,
+                 "audio/convert-audio mp3")
+    compare_tool("audio", "convert-audio", {"format": "ogg"}, audio_sample,
+                 "audio/convert-audio ogg")
+    compare_tool("audio", "volume-adjust", {"gainDb": -6}, audio_sample,
+                 "audio/volume-adjust")
+    compare_tool("audio", "audio-metadata", {"strip": True}, audio_sample,
+                 "audio/audio-metadata")
     return 0
 
 
