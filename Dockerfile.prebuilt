@@ -94,15 +94,24 @@ RUN curl -fsSL -o /tmp/caire.tar.gz \
 
 # ffmpeg 8.1 : la version du conteneur amont (le paquet Debian est en 7.1 et
 # produit une duree video legerement differente).
+#
+# L artefact vient de la branche 8.1 des builds communautaires : il est
+# republie regulierement, son empreinte change donc a chaque fois. La
+# construction verifie le telechargement contre le digest publie par GitHub
+# pour l asset, plutot que contre une empreinte figee ici (qui perimerait).
 ARG FFMPEG_VERSION=8.1
-ARG FFMPEG_SHA256=4702e2d17d49c37f30fd92e3783d81ab34cdd2d9a861c59e84402b9528a9b633
-RUN curl -fsSL -o /tmp/ffmpeg.tar.xz \
-      "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n${FFMPEG_VERSION}-latest-linux64-gpl-${FFMPEG_VERSION}.tar.xz" \
-    && echo "${FFMPEG_SHA256}  /tmp/ffmpeg.tar.xz" | sha256sum -c - \
-    && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp \
-    && install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffmpeg /usr/local/bin/ffmpeg \
-    && install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffprobe /usr/local/bin/ffprobe \
-    && rm -rf /tmp/ffmpeg-n* /tmp/ffmpeg.tar.xz
+RUN set -eux; \
+    asset="ffmpeg-n${FFMPEG_VERSION}-latest-linux64-gpl-${FFMPEG_VERSION}.tar.xz"; \
+    digest="$(curl -fsSL https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest \
+      | python3 -c "import json,sys; r=json.load(sys.stdin); print(next(a['digest'].split(':')[1] for a in r['assets'] if a['name']=='${asset}'))")"; \
+    test -n "${digest}"; \
+    curl -fsSL -o /tmp/ffmpeg.tar.xz \
+      "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/${asset}"; \
+    echo "${digest}  /tmp/ffmpeg.tar.xz" | sha256sum -c -; \
+    tar -xJf /tmp/ffmpeg.tar.xz -C /tmp; \
+    install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffmpeg /usr/local/bin/ffmpeg; \
+    install -m 0755 /tmp/ffmpeg-n*-linux64-gpl-${FFMPEG_VERSION}/bin/ffprobe /usr/local/bin/ffprobe; \
+    rm -rf /tmp/ffmpeg-n* /tmp/ffmpeg.tar.xz
 
 # pandoc 3.10, la version de l'amont : le paquet Debian est plus ancien et
 # produit un HTML different.
