@@ -437,6 +437,14 @@ quand il est illisible ; le port fait de meme sur les routes a corps JSON
 (generation de QR et de codes-barres, capture d'ecran, pipelines,
 telechargement groupe, suppression par lot, recherche d'URL) au lieu de
 repondre 415.
+**Les corps JSON vides repondent comme un reglage manquant.** Quand le corps
+est vide, l amont repond 400 `Invalid settings` avec le detail `Required` ;
+quand il est illisible, 400 `Invalid request body`. Le port fait de meme sur
+les huit routes a corps JSON (les quatre outils a contrat JSON, la
+generation de QR et de codes-barres, la capture d'ecran, l'enregistrement
+d'un pipeline, le telechargement groupe, la suppression par lot et la
+recherche d'URL).
+
 ### Les versions des moteurs
 
 L'amont et le port doivent employer les memes versions de moteur : une
