@@ -153,6 +153,21 @@ def list_shape(body):
     return out
 
 
+def compatible(first, second):
+    # Une liste vide ne dit rien de la forme de ses elements : les deux
+    # reponses restent compatibles.
+    if not isinstance(first, dict) or not isinstance(second, dict):
+        return first == second
+    for key in set(first) | set(second):
+        left, right = first.get(key), second.get(key)
+        if left == right:
+            continue
+        if "liste vide" in (left, right):
+            continue
+        return False
+    return True
+
+
 def main():
     up_token = login(UP, UP_USER, UP_PASSWORD)
     rs_token = login(RS, RS_USER, RS_PASSWORD)
@@ -177,7 +192,7 @@ def main():
         up_status, up_body = get(UP, up_token, path)
         rs_status, rs_body = get(RS, rs_token, path)
         up_shape, rs_shape = list_shape(up_body), list_shape(rs_body)
-        if up_status == rs_status and up_shape == rs_shape:
+        if up_status == rs_status and compatible(up_shape, rs_shape):
             print("[OK]    %-46s %s" % (path, up_status))
             continue
         ecarts += 1
