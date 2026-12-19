@@ -431,6 +431,13 @@ annexes (`passport-photo/analyze`, `remove-background/effects`), qui
 atteignent le repli. La garde est donc appliquee au routeur final, apres
 le repli, et non aux seules routes d outils.
 
+**Les routes multipart refusent les corps qui ne le sont pas.** Sur une route
+d outil, une requete dont le type de contenu est absent donne 415
+`Unsupported Media Type` quand elle porte un corps, et 400 `Failed to parse
+multipart request` quand elle est vide ; un type connu mais different de
+multipart donne 400 `Failed to parse multipart request`. C est le
+comportement mesure de l amont, reproduit par une couche intermediate, qui
+s applique avant l extraction du multipart.
 **Les corps JSON sont lus comme l amont.** Le type de contenu decide :
 absent ou inconnu, la reponse est 415 `Unsupported Media Type` ; `text/plain`
 donne 400 `Invalid settings` (le corps arrive comme une chaine) ; un corps

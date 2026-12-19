@@ -162,6 +162,21 @@ pub(crate) fn parse_json_body(
         error.details = Some("Expected object, received string".to_string());
         return Err(error);
     }
+    if content_type.is_empty() {
+        // Sans Content-Length, la requete est vide et l amont va
+        // directement au schema de l outil ; avec un Content-Length, le type
+        // inconnu est refuse d abord.
+        if !headers.contains_key(header::CONTENT_LENGTH) {
+            let mut error = ApiError::bad_request("Invalid settings");
+            error.details = Some("Required".to_string());
+            return Err(error);
+        }
+        return Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "Unsupported Media Type",
+        ));
+    }
     if !content_type.starts_with("application/json") && !content_type.contains("+json") {
         return Err(ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -177,7 +192,6 @@ pub(crate) fn parse_json_body(
     }
     serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Malformed JSON in request body"))
 }
-
 /// Les routes qui recoivent un envoi multipart.
 fn is_multipart_route(path: &str) -> bool {
     // Parmi les outils, trois routes recoivent un corps JSON.
@@ -230,13 +244,9 @@ async fn feature_gate(
     }
     let path = request.uri().path();
     if request.method() == axum::http::Method::POST && is_multipart_route(path) {
-        let content_length = request
-            .headers()
-            .get(header::CONTENT_LENGTH)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<u64>().ok());
+        let has_length = request.headers().contains_key(header::CONTENT_LENGTH);
         match content_type_of(request.headers()) {
-            None if content_length.unwrap_or(0) == 0 => {
+            None if !has_length => {
                 // Requete sans corps : l amont tente de le lire et echoue.
                 let mut error = ApiError::bad_request("Failed to parse multipart request");
                 error.details = Some("the request is not multipart".to_string());
