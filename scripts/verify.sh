@@ -2,7 +2,7 @@
 # Verification complete du portage contre l instance en service.
 #
 # Cinq controles, tous joues sur les deux instances :
-#   - le harnais de parite (208 cas : code HTTP, cles de reponse, fichier
+#   - le harnais de parite (213 cas : code HTTP, cles de reponse, fichier
 #     produit) ;
 #   - le contrat HTTP (41 cas : ordre 401 / 404 / 415 / 501 / 400-406) ;
 #   - les en-tetes (6 cas : securite, debit) ;

@@ -12,7 +12,7 @@ use axum::extract::{ConnectInfo, Multipart, Path, Request, State};
 use axum::middleware::Next;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -168,9 +168,10 @@ fn tool_id_of(path: &str) -> Option<String> {
 
 /// Routes qui n'acceptent qu'un envoi multipart : l'amont repond 406
 /// quand le type de contenu n'est pas multipart.
-const MULTIPART_ROUTES: [&str; 4] = [
+const MULTIPART_ROUTES: [&str; 5] = [
     "/api/v1/upload",
     "/api/v1/preview",
+    "/api/v1/preview/generate",
     "/api/v1/files/upload",
     "/api/v1/files/save-result",
 ];
@@ -238,9 +239,10 @@ const TOOL_SUBROUTES: [&str; 7] = [
 
 /// Routes d'envoi de l'application : l'amont repond 406 quand le corps
 /// n'est pas un envoi multipart.
-const MULTIPART_APP_ROUTES: [&str; 4] = [
+const MULTIPART_APP_ROUTES: [&str; 5] = [
     "/api/v1/upload",
     "/api/v1/preview",
+    "/api/v1/preview/generate",
     "/api/v1/files/upload",
     "/api/v1/files/save-result",
 ];
@@ -797,13 +799,81 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/pipeline/{{id}}"), get(crate::app_surface3::pipeline_item))
         .route(&format!("{base}/api/v1/pipeline/{{id}}"), delete(crate::app_surface3::pipeline_delete))
         .route(&format!("{base}/api/v1/settings/{{key}}"), get(crate::app_surface3::setting_item))
+        // Routes d administration et d edition entreprise annoncees par
+        // l openapi.yaml amont : les pleins pouvoirs d administrateur y sont
+        // exiges.
+        .route(
+            &format!("{base}/api/v1/admin/features/reset"),
+            post(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/admin/features/import"),
+            post(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/admin/tools/{{tool_id}}/features/install"),
+            post(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/roles/{{id}}"),
+            put(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/teams/{{id}}"),
+            put(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/scim/token"),
+            post(crate::app_surface3::create_scim_token)
+                .delete(crate::app_surface3::revoke_scim_token),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/config/export"),
+            get(crate::app_surface3::full_admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/config/import"),
+            post(crate::app_surface3::full_admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/audit/export"),
+            get(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/webhooks/{{index}}"),
+            put(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/webhooks/{{index}}/test"),
+            post(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/users/{{id}}/export"),
+            post(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/users/{{id}}/export/{{file_id}}"),
+            get(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/users/{{id}}/purge"),
+            delete(crate::app_surface3::admin_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/teams/{{id}}/purge"),
+            delete(crate::app_surface3::admin_guard),
+        )
         .route(&format!("{base}/api/v1/admin/health"), get(crate::app_surface3::admin_health))
         .route(&format!("{base}/api/v1/admin/migrations/pending"), get(crate::app_surface3::admin_migrations))
         .route(&format!("{base}/api/v1/admin/support-bundle"), get(crate::app_surface3::admin_support_bundle))
         .route(&format!("{base}/api/v1/admin/upgrade-check"), get(crate::app_surface3::admin_upgrade_check))
         .route(&format!("{base}/api/v1/admin/features/disk-usage"), get(crate::app_surface3::admin_features_disk_usage))
         .route(&format!("{base}/api/v1/admin/features/{{bundle_id}}/install"), post(crate::app_surface3::admin_feature_install))
-        .route(&format!("{base}/api/v1/admin/features/{{bundle_id}}/uninstall"), delete(crate::app_surface3::admin_feature_uninstall))
+        .route(
+            &format!("{base}/api/v1/admin/features/{{bundle_id}}/uninstall"),
+            post(crate::app_surface3::admin_feature_uninstall)
+                .delete(crate::app_surface3::admin_feature_uninstall),
+        )
         .route(&format!("{base}/api/v1/enterprise/webhooks"), get(crate::app_surface3::enterprise_guard))
         .route(&format!("{base}/api/v1/enterprise/legal-hold"), get(crate::app_surface3::enterprise_guard))
         .route(&format!("{base}/api/v1/enterprise/ip-allowlist"), get(crate::app_surface3::enterprise_guard))
@@ -1594,13 +1664,16 @@ async fn job_progress(
     Path(job_id): Path<String>,
 ) -> Result<Response, ApiError> {
     require_user(&state, &headers)?;
-    let Some(current) = jobs::job_state(&state.db, &job_id) else {
-        return Err(ApiError::not_found("Job not found"));
-    };
+    // Un job inconnu n'est pas une erreur : le flux s'ouvre et se ferme
+    // sans trame, comme en amont.
+    let current = jobs::job_state(&state.db, &job_id);
     let (sender, receiver) = tokio::sync::mpsc::channel::<String>(8);
     let stream_state = state.clone();
     let stream_job = job_id.clone();
     tokio::spawn(async move {
+        let Some(current) = current else {
+            return;
+        };
         let mut last = current.to_string();
         let mut ticks: u64 = 0;
         let _ = sender.send(last.clone()).await;

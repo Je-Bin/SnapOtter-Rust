@@ -23,6 +23,8 @@ import sys
 import urllib.error
 import urllib.request
 
+import compare as C
+
 UP = os.environ.get("SNAP_UPSTREAM_URL", "http://192.168.1.8:8090").rstrip("/")
 RS = os.environ.get("SNAP_RUST_URL", "http://192.168.1.8:8092").rstrip("/")
 UP_USER = os.environ.get("SNAP_UPSTREAM_USERNAME", "ia_parity")
@@ -96,7 +98,8 @@ def compare(name, upstream, port):
 
 def main():
     up_token = login(UP, UP_USER, UP_PASSWORD)
-    rs_token = login(RS, RS_USER, RS_PASSWORD)
+    # Le meme role des deux cotes : un compte ordinaire, comme en amont.
+    rs_token = C.parity_login(RS, UP_USER, UP_PASSWORD)
     ecarts = 0
     for label, path in CASES:
         ecarts += compare(

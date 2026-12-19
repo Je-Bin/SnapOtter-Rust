@@ -621,9 +621,10 @@ const FEEDBACK_SOURCES: [&str; 6] = [
 pub async fn feedback(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
     let _user = require_user(&state, &headers)?;
+    let body = crate::api::json_body_or_empty(&body)?;
     let source = body.get("source").and_then(|value| value.as_str());
     let mut issue: Option<(&str, String)> = match source {
         None => Some(("source", "Required".to_string())),
@@ -794,6 +795,9 @@ pub async fn cancel_job(
     Path(job_id): Path<String>,
 ) -> Result<Response, ApiError> {
     let _user = require_user(&state, &headers)?;
+    if crate::jobs::job_state(&state.db, &job_id).is_none() {
+        return Err(ApiError::not_found("Job not found"));
+    }
     let _ = crate::jobs::finish_job(
         &state.db,
         &job_id,

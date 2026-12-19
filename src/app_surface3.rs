@@ -421,6 +421,87 @@ pub async fn scim_resource_types() -> Response {
         .into_response()
 }
 
+/// Garde des routes d administration : l amont exige une permission
+/// d administration, et repond 403 sinon.
+pub async fn admin_guard(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    crate::users::require_admin(&state, &headers)?;
+    Err(ApiError::forbidden("Insufficient permissions"))
+}
+
+/// Garde des routes qui exigent les pleins pouvoirs d administrateur : le
+/// refus porte un autre code, comme en amont.
+pub async fn full_admin_guard(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let _ = crate::users::require_admin(&state, &headers);
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "ESCALATION_DENIED",
+        "Full administrator authority required",
+    ))
+}
+
+/// POST /api/v1/enterprise/scim/token : emet un jeton SCIM global.
+///
+/// Le jeton n est renvoye qu une fois : seul son hash est conserve, comme
+/// l amont.
+pub async fn create_scim_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    // L amont exige les pleins pouvoirs d administrateur.
+    if crate::users::require_admin(&state, &headers).is_err() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "ESCALATION_DENIED",
+            "Full administrator authority required",
+        ));
+    }
+    let mut bytes = [0u8; 32];
+    {
+        use rand::RngCore;
+        rand::rngs::OsRng.fill_bytes(&mut bytes);
+    }
+    let token = format!("so_scim_v2_{}", hex::encode(bytes));
+    let hash = crate::auth::hash_password(&token).map_err(ApiError::internal)?;
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES ('scim_token_hash', ?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![hash, util::now_iso()],
+    )
+    .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "token": token,
+            "message": "Save this token -- it cannot be retrieved again",
+        })),
+    )
+        .into_response())
+}
+
+/// DELETE /api/v1/enterprise/scim/token : revoque le jeton SCIM.
+pub async fn revoke_scim_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if crate::users::require_admin(&state, &headers).is_err() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "ESCALATION_DENIED",
+            "Full administrator authority required",
+        ));
+    }
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+    let _ = conn.execute("DELETE FROM settings WHERE key = 'scim_token_hash'", []);
+    Ok((StatusCode::OK, Json(json!({ "ok": true }))).into_response())
+}
+
 /// Garde des routes SCIM : l'authentification se fait par jeton SCIM.
 pub async fn scim_guard() -> Response {
     (

@@ -629,9 +629,10 @@ pub async fn list_api_keys(
 pub async fn create_api_key(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    axum::Json(body): axum::Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
     let user = require_user(&state, &headers)?;
+    let body = crate::api::json_body_or_empty(&body)?;
     let name = body
         .get("name")
         .and_then(|v| v.as_str())
@@ -665,14 +666,17 @@ pub async fn create_api_key(
         ],
     )
     .map_err(|e| ApiError::internal(e.to_string()))?;
-    Ok(axum::Json(json!({
-        "id": id,
-        "name": name,
-        "key": raw_key,
-        "prefix": hash,
-        "createdAt": util::now_iso(),
-    }))
-    .into_response())
+    Ok((
+        axum::http::StatusCode::CREATED,
+        axum::Json(json!({
+            "id": id,
+            "name": name,
+            "key": raw_key,
+            "prefix": hash,
+            "createdAt": util::now_iso(),
+        })),
+    )
+        .into_response())
 }
 
 /// DELETE /api/v1/api-keys/:id : supprime une cle d'API.

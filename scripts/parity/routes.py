@@ -5,6 +5,14 @@ Chaque chemin annonce par l openapi.yaml de l amont est appele sur les deux
 instances, avec de vraies valeurs dans les variables de chemin : le code de
 reponse doit etre le meme.
 
+La comparaison se fait avec le meme role des deux cotes (le compte de
+parite) : sinon les routes reservees aux administrateurs repondraient 403
+chez l amont et 200 dans le port, et la difference passerait inapercue.
+
+La route qui revoque la session (logout) est laissee de cote : elle
+invaliderait le jeton employe pour la suite du balayage, et toutes les
+routes suivantes repondraient 401 des deux cotes.
+
 Variables d'environnement :
 - SNAP_UPSTREAM_URL (defaut http://192.168.1.8:8090), SNAP_RUST_URL (defaut
   http://127.0.0.1:1399), SNAP_UPSTREAM_PASSWORD / SNAP_RUST_PASSWORD,
@@ -45,6 +53,9 @@ VALEURS = {
     "{groupId}": "00000000-0000-0000-0000-000000000000",
 }
 
+# Routes qui revoquent la session : le balayage les perdrait.
+IGNORE = {("POST", "/api/auth/logout")}
+
 
 def routes_of(base, token):
     """Les chemins et les methodes annonces par l openapi.yaml."""
@@ -81,15 +92,32 @@ def status_of(base, token, method, path):
         return "ERR:" + str(error)[:40]
 
 
+def parity_token(base, token, username, password):
+    """Le jeton du compte de parite, cree dans le port s il n existe pas."""
+    if base != RUST or not username:
+        return token
+    # Le compte de parite est cree avec le compte administrateur.
+    admin = C.login(base, password, "admin") or token
+    status, _ = C.ensure_user(base, admin, username, password)
+    if status in (200, 201, 409):
+        return C.login(base, password, username) or token
+    return token
+
+
 def main():
-    up_token = C.login(UPSTREAM, os.environ.get("SNAP_UPSTREAM_PASSWORD", ""),
-                       os.environ.get("SNAP_UPSTREAM_USERNAME", "admin"))
-    rust_token = C.login(RUST, os.environ.get("SNAP_RUST_PASSWORD", ""),
-                         os.environ.get("SNAP_RUST_USERNAME", "admin"))
+    username = os.environ.get("SNAP_UPSTREAM_USERNAME", "admin")
+    password = os.environ.get("SNAP_UPSTREAM_PASSWORD", "")
+    up_token = C.login(UPSTREAM, password, username)
+    rust_token = C.login(RUST, password, username)
+    # Le meme role des deux cotes : le compte de parite est cree dans le port.
+    rust_token = parity_token(RUST, rust_token, username, password)
     routes = routes_of(UPSTREAM, up_token)
     print("routes annonces : %d" % len(routes))
     ecarts = 0
     for method, path in routes:
+        if (method, path) in IGNORE:
+            print("[OK]    %-6s %-56s ignore (revoque la session)" % (method, path))
+            continue
         real = path
         for key, value in VALEURS.items():
             real = real.replace(key, value)

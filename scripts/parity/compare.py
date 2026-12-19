@@ -256,6 +256,24 @@ def wait_for_job(base, status_url, token, timeout_s=180):
         time.sleep(1)
     return last
 
+def parity_login(base, username, password):
+    """Le jeton du compte de parite, cree au besoin sur le port.
+
+    Les deux instances sont comparees avec le meme role : un compte
+    ordinaire des deux cotes. Comparer l amont avec un compte ordinaire et le
+    port avec son administrateur masquerait les ecarts des routes reservees
+    aux administrateurs (403 chez l amont, 200 ou 404 dans le port).
+    """
+    token = login(base, password, username)
+    if token or base != RUST:
+        return token
+    admin = login(base, password, "admin")
+    if not admin:
+        return token
+    ensure_user(base, admin, username, password)
+    return login(base, password, username) or admin
+
+
 def ensure_user(base, token, username, password, role="user"):
     """Cree le compte de parite sur l'instance portee (idempotent)."""
     body = json.dumps({"username": username, "password": password, "role": role}).encode()
@@ -761,10 +779,10 @@ def translucent_overlay(path):
     return png
 
 def main():
-    upstream_token = login(UPSTREAM, os.environ.get("SNAP_UPSTREAM_PASSWORD", ""),
-                           os.environ.get("SNAP_UPSTREAM_USERNAME", "admin"))
-    rust_token = login(RUST, os.environ.get("SNAP_RUST_PASSWORD", ""),
-                       os.environ.get("SNAP_RUST_USERNAME", "admin"))
+    parity_user = os.environ.get("SNAP_UPSTREAM_USERNAME", "admin")
+    parity_password = os.environ.get("SNAP_UPSTREAM_PASSWORD", "")
+    upstream_token = parity_login(UPSTREAM, parity_user, parity_password)
+    rust_token = parity_login(RUST, parity_user, parity_password)
     print("amont : %s" % ("connecte" if upstream_token else "ECHEC de connexion"))
     print("rust  : %s" % ("connecte" if rust_token else "ECHEC de connexion"))
     os.environ["SNAP_UPSTREAM_TOKEN"] = upstream_token or ""
@@ -1256,7 +1274,9 @@ def main():
     # la forme de la reponse, pas son contenu.
     compare_get("/api/v1/files", "files", compare_values=False)
     compare_library()
-    compare_get("/api/v1/api-keys", "api-keys")
+    # Les cles d'API sont propres a chaque instance : on compare la forme de
+    # la reponse, pas son contenu.
+    compare_get("/api/v1/api-keys", "api-keys", compare_values=False)
 
     ecarts = sum(1 for verdict in VERDICTS if verdict != "OK")
     print()

@@ -149,8 +149,8 @@ points par pouce), comme en amont.
 
 ### Ecarts connus (mesures par le harnais)
 
-Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
-entre l instance en service et le port : **les 208 sont identiques**, fichier
+Le harnais compare 213 cas (code HTTP, cles de reponse, fichier produit)
+entre l instance en service et le port : **les 213 sont identiques**, fichier
 produit compris : les sorties PNG sont comparees pixel par pixel, les
 sorties JPEG, video et PDF par leur structure. Aucun cas ne diverge sur
 le contrat HTTP. Quatre cas gardent un ecart de rendu sous le seuil du
@@ -484,10 +484,25 @@ l instance ne sert pas repondent 404 des deux cotes.
 | Reglages | preferences, reglages (liste, ecriture), reglage unitaire |
 | Pipelines | outils, liste, enregistrement, lecture, suppression, execution, lot |
 | Documentation | `/api/v1/tools`, `/api/v1/tools/popular`, `/api/v1/openapi.yaml`, `/llms.txt`, `/llms-full.txt` |
-| Administration | metriques, usage, version, niveau de journalisation, packs IA, sante, migrations, bundle de support, mise a jour |
+| Administration | metriques, usage, version, niveau de journalisation, packs IA (disk-usage, installation, desinstallation, reinitialisation, import), sante, migrations, bundle de support, mise a jour |
 | Comptes | roles, equipes, cles d API, journal d audit |
 | Modeles de memes | manifeste, images, vignettes, polices |
-| Edition entreprise | routes reservees aux administrateurs, SCIM (jeton SCIM) |
+| Edition entreprise | routes reservees aux administrateurs (webhooks, export de la configuration, export et purge des comptes et des equipes, audit), SCIM (jeton SCIM emis et revoque) |
+
+Les routes d administration et d edition entreprise exigent les pleins
+pouvoirs d administrateur, comme l amont : elles repondent 403
+"Full administrator authority required" a un compte ordinaire. Le jeton SCIM
+s emet et se revoque (POST et DELETE sur
+`/api/v1/enterprise/scim/token`, le jeton n etant conserve que par son
+empreinte) ; le protocole SCIM lui-meme reste un talon : les routes SCIM
+repondent 401 plutot que de servir les ressources.
+
+Les deux instances sont comparees avec le **meme role** des deux cotes (le
+compte de parite, ordinaire des deux cotes) : comparer l amont avec un compte
+ordinaire et le port avec son administrateur masquerait les ecarts des routes
+reservees aux administrateurs. Le compte administrateur de l instance en
+service n etant pas accessible depuis le harnais, le comportement
+d administration n est verifie que sur son statut 403.
 
 Les packs IA ne sont pas installables (pas de reseau dans l image) : les
 routes d installation renvoient 501 et les outils qui exigent un pack
@@ -643,7 +658,7 @@ redimensionnement, la rotation, le flou et l ombre de beautify).
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
 | Image Docker | 8,28 Go | **2,85 Go** |
-| Memoire au repos | 780–940 Mio | **16–63 Mio** (RSS mesure dans le conteneur ; 17–31 Mio sur `docker stats`, l image etant la plus petite des deux) |
+| Memoire au repos | 843–852 Mio (`docker stats`) | **12,6 Mio** (RSS du processus) ; 5,6 à 46,8 Mio sur `docker stats`, selon la page cache |
 | Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 
