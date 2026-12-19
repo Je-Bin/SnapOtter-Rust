@@ -71,6 +71,29 @@ impl Field {
         }
     }
 
+    /// Champ numerique avec bornes et valeur par defaut.
+    ///
+    /// Comme `z.number().min(..).max(..).default(..)` en amont : le champ
+    /// peut etre absent, la valeur par defaut s'applique alors.
+    pub fn number_bounded_default(
+        name: &'static str,
+        min: f64,
+        max: f64,
+        default: f64,
+    ) -> Self {
+        Self {
+            name,
+            kind: FieldKind::Number {
+                min: Some(min),
+                max: Some(max),
+                integer: false,
+                positive: false,
+                default: Some(default),
+            },
+            required: false,
+        }
+    }
+
     /// Champ booleen avec valeur par defaut.
     pub fn boolean(name: &'static str, default: bool) -> Self {
         Self {

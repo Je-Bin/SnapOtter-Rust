@@ -773,6 +773,24 @@ def main():
                  [jpg_sample, sample], "image/watermark-image")
     compare_tool("image", "image-to-base64", {}, jpg_sample, "image/image-to-base64")
 
+    # Outils image supplementaires.
+    compare_tool("image", "color-blindness", {"simulationType": "deuteranomaly"}, jpg_sample,
+                 "image/color-blindness")
+    compare_tool("image", "replace-color",
+                 {"sourceColor": "#FF0000", "targetColor": "#00FF00", "tolerance": 40},
+                 jpg_sample, "image/replace-color")
+    compare_tool("image", "sharpening", {"method": "adaptive", "sigma": 1.0}, jpg_sample,
+                 "image/sharpening")
+    compare_tool("image", "strip-metadata", {}, jpg_sample, "image/strip-metadata")
+    compare_tool("image", "histogram", {}, jpg_sample, "image/histogram")
+    compare_tool("image", "vectorize", {"colorMode": "bw"}, jpg_sample, "image/vectorize")
+    compare_tool("image", "image-pad", {"target": "1:1", "background": "color"},
+                 jpg_sample, "image/image-pad")
+    compare_tool("image", "text-overlay", {"text": "Bonjour", "fontSize": 48}, jpg_sample,
+                 "image/text-overlay")
+    compare_tool("image", "watermark-text", {"text": "Copie", "fontSize": 40}, jpg_sample,
+                 "image/watermark-text")
+
     # Surface applicative : routes GET comparees entre l'amont et le port.
     compare_get("/api/v1/config/auth", "config/auth")
     compare_get("/api/v1/config/locale", "config/locale")

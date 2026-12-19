@@ -10,6 +10,7 @@ pub mod csv_ops;
 pub mod files_ops;
 pub mod data_ops;
 pub mod image_analysis;
+pub mod image_extra;
 pub mod image_family;
 pub mod image_filters;
 pub mod image_ops2;
@@ -229,6 +230,20 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils image supplementaires.
+        "color-blindness" => Some(Arc::new(image_extra::ColorBlindness)),
+        "replace-color" => Some(Arc::new(image_extra::ReplaceColor)),
+        "sharpening" => Some(Arc::new(image_extra::Sharpening)),
+        "strip-metadata" => Some(Arc::new(image_extra::StripMetadata)),
+        "info" => Some(Arc::new(image_extra::Info)),
+        "color-palette" => Some(Arc::new(image_extra::ColorPalette)),
+        "image-pad" => Some(Arc::new(image_extra::ImagePad)),
+        "optimize-svg" => Some(Arc::new(image_extra::OptimizeSvg)),
+        "vectorize" => Some(Arc::new(image_extra::Vectorize)),
+        "text-overlay" => Some(Arc::new(image_extra::TextOverlay)),
+        "watermark-text" => Some(Arc::new(image_extra::WatermarkText)),
+        "histogram" => Some(Arc::new(image_extra::Histogram)),
+        "split" => Some(Arc::new(image_extra::Split)),
         "optimize-for-web" => Some(Arc::new(image_filters::OptimizeForWeb)),
         "pdf-to-image" => Some(Arc::new(image_ops2::PdfToImage)),
         "svg-to-raster" => Some(Arc::new(image_ops2::SvgToRaster)),

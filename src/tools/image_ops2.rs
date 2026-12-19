@@ -148,7 +148,7 @@ fn extension_of(filename: &str) -> String {
 }
 
 /// Ecrit l'entree dans le repertoire de travail et rend son chemin.
-fn stage_input(
+pub fn stage_input(
     ctx: &ToolContext,
     filename: &str,
     data: &[u8],
@@ -181,7 +181,7 @@ fn file_output(
 }
 
 /// Chemins des encodeurs de formats exotiques (ImageMagick).
-fn magick_binary() -> Option<String> {
+pub fn magick_binary() -> Option<String> {
     for candidate in ["magick", "convert"] {
         let output = Command::new(candidate)
             .arg("--version")

@@ -18,6 +18,7 @@ use crate::app_surface;
 use crate::auth::{self, AuthUser};
 use crate::config::Config;
 use crate::db::Db;
+use crate::feature_status;
 use crate::jobs::{self, JobRunner};
 use crate::permissions;
 use crate::storage::Storage;
@@ -26,6 +27,9 @@ use crate::util::{self, percent_encode};
 
 /// Nom du cookie de session, identique a l'amont.
 pub const SESSION_COOKIE: &str = "snapotter-session";
+
+/// Outils dont l'amont renvoie le fichier directement, sans job.
+const INLINE_TOOLS: [&str; 3] = ["split", "favicon", "bulk-rename"];
 
 /// Etat partage par tous les handlers.
 #[derive(Clone)]
@@ -431,6 +435,13 @@ async fn run_tool(
     if !permissions::role_has(&user.role, "tools:use") {
         return Err(ApiError::forbidden("Missing permission: tools:use"));
     }
+    // Un outil qui exige un pack IA absent refuse la requete avant meme de la
+    // lire : c'est la reponse 501 FEATURE_NOT_INSTALLED de l'amont.
+    if let Some(bundle) = feature_status::bundle_for_tool(&tool.id) {
+        if !feature_status::bundle_is_installed(bundle.id) {
+            return Err(feature_status::not_installed_error(bundle));
+        }
+    }
     let Some(handler) = tools::handler(&tool.id) else {
         return Err(ApiError::new(
             StatusCode::NOT_IMPLEMENTED,
@@ -587,6 +598,20 @@ async fn run_tool(
             }
             tools::ToolOutcome::File(output) => output,
         };
+
+        // Quelques outils de l'amont renvoient le fichier directement, sans
+        // job : le client recoit alors les octets dans la reponse.
+        if INLINE_TOOLS.contains(&tool.id.as_str()) {
+            let mut response = output.data.clone().into_response();
+            let content_type = header::HeaderValue::from_str(&output.content_type)
+                .unwrap_or_else(|_| header::HeaderValue::from_static("application/octet-stream"));
+            response.headers_mut().insert(header::CONTENT_TYPE, content_type);
+            let disposition = format!("attachment; filename=\"{}\"", output.filename);
+            if let Ok(value) = header::HeaderValue::from_str(&disposition) {
+                response.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+            }
+            return Ok(response);
+        }
 
         state
             .storage
