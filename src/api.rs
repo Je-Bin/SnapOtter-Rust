@@ -21,7 +21,7 @@ use crate::jobs::{self, JobRunner};
 use crate::permissions;
 use crate::storage::Storage;
 use crate::tools::{self, registry::Registry, ToolContext};
-use crate::util;
+use crate::util::{self, percent_encode};
 
 /// Nom du cookie de session, identique a l'amont.
 pub const SESSION_COOKIE: &str = "snapotter-session";
@@ -41,11 +41,13 @@ pub struct ApiError {
     pub status: StatusCode,
     pub code: &'static str,
     pub message: String,
+    /// Detail de la cause (message de validation), comme `details` en amont.
+    pub details: Option<String>,
 }
 
 impl ApiError {
     fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        Self { status, code, message: message.into() }
+        Self { status, code, message: message.into(), details: None }
     }
     pub fn unauthorized() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "AUTH_REQUIRED", "Authentication required")
@@ -57,7 +59,21 @@ impl ApiError {
         Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", message)
     }
     pub fn bad_request(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "INVALID_INPUT", message)
+        Self::new(StatusCode::BAD_REQUEST, "BAD_REQUEST", message)
+    }
+    /// Erreur de reglages : l'amont repond { error: "Invalid settings",
+    /// details: "<chemin>: <message>" }.
+    pub fn invalid_settings(path: Option<&str>, message: &str) -> Self {
+        let details = match path {
+            Some(path) => format!("{path}: {message}"),
+            None => message.to_string(),
+        };
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            code: "BAD_REQUEST",
+            message: "Invalid settings".to_string(),
+            details: Some(details),
+        }
     }
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", message)
@@ -66,11 +82,14 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let body = json!({
+        let mut body = json!({
             "error": self.message,
             "code": self.code,
             "requestId": Uuid::new_v4().to_string(),
         });
+        if let Some(details) = &self.details {
+            body["details"] = json!(details);
+        }
         (self.status, Json(body)).into_response()
     }
 }
@@ -415,7 +434,9 @@ async fn run_tool(
             report: Box::new(|_percent, _stage| {}),
         };
         let output = handler.run(&ctx).map_err(|err| match err.kind {
-            tools::ToolErrorKind::InvalidInput => ApiError::bad_request(err.message),
+            tools::ToolErrorKind::InvalidInput => {
+                ApiError::invalid_settings(err.path.as_deref(), &err.message)
+            }
             tools::ToolErrorKind::Unsupported => ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "FEATURE_UNAVAILABLE",
@@ -446,16 +467,18 @@ async fn run_tool(
         );
 
         let base = &state.cfg.base_path;
-        let download_url = format!("{base}/api/v1/download/{job_id}/{}", output.filename);
+        let download_url = format!(
+            "{base}/api/v1/download/{job_id}/{}",
+            percent_encode(&output.filename)
+        );
+        // Meme forme que l'amont : jobId, downloadUrl, originalSize, processedSize,
+        // puis les champs optionnels (warnings) et le resultPayload de l'outil.
         let mut payload = json!({
             "jobId": job_id,
             "downloadUrl": download_url,
             "originalSize": original_size,
             "processedSize": output.data.len(),
         });
-        if output.content_type.starts_with("image/") {
-            payload["previewUrl"] = json!(download_url);
-        }
         if let Some(extra) = output.result.as_object() {
             for (key, value) in extra {
                 payload[key] = value.clone();

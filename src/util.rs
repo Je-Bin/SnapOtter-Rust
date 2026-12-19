@@ -13,6 +13,20 @@ pub fn iso_in(hours: i64) -> String {
     ts.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
+/// Encode un nom de fichier comme le fait encodeURIComponent en JS.
+pub fn percent_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        let c = *byte as char;
+        if c.is_ascii_alphanumeric() || "-_.!~*'()".contains(c) {
+            out.push(c);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 /// Sanitise un nom de fichier : ni chemin, ni caractere de controle.
 pub fn sanitize_filename(name: &str) -> String {
     let base = name

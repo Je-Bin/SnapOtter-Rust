@@ -72,17 +72,29 @@ pub enum ToolErrorKind {
 pub struct ToolError {
     pub kind: ToolErrorKind,
     pub message: String,
+    /// Reglage en cause, quand l'erreur porte sur les reglages (champ `path`
+    /// de l'amont). Le message remonte alors dans `details`, comme en amont.
+    pub path: Option<String>,
 }
 
 impl ToolError {
     pub fn invalid(message: impl Into<String>) -> Self {
-        Self { kind: ToolErrorKind::InvalidInput, message: message.into() }
+        Self { kind: ToolErrorKind::InvalidInput, message: message.into(), path: None }
+    }
+    /// Erreur portant sur un reglage : le message est adresse par son chemin,
+    /// comme le fait zod en amont ("width: ...").
+    pub fn invalid_at(path: &str, message: impl Into<String>) -> Self {
+        Self {
+            kind: ToolErrorKind::InvalidInput,
+            message: message.into(),
+            path: Some(path.to_string()),
+        }
     }
     pub fn unsupported(message: impl Into<String>) -> Self {
-        Self { kind: ToolErrorKind::Unsupported, message: message.into() }
+        Self { kind: ToolErrorKind::Unsupported, message: message.into(), path: None }
     }
     pub fn failed(message: impl Into<String>) -> Self {
-        Self { kind: ToolErrorKind::Failed, message: message.into() }
+        Self { kind: ToolErrorKind::Failed, message: message.into(), path: None }
     }
 }
 
@@ -115,18 +127,35 @@ pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
     }
 }
 
-/// Lecture d'un reglage numerique, avec bornes.
+/// Nom du type JSON d'une valeur, comme le rapporte zod.
+fn json_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+/// Lecture d'un reglage numerique. Les messages reprennent ceux de zod.
 pub fn number_setting(settings: &Value, key: &str) -> Result<Option<f64>, ToolError> {
     match settings.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Number(n)) => {
-            let v = n.as_f64().ok_or_else(|| ToolError::invalid(format!("{key} must be a number")))?;
+            let v = n
+                .as_f64()
+                .ok_or_else(|| ToolError::invalid_at(key, "Expected number, received infinity"))?;
             if !v.is_finite() {
-                return Err(ToolError::invalid(format!("{key} must be a finite number")));
+                return Err(ToolError::invalid_at(key, "Number must be finite"));
             }
             Ok(Some(v))
         }
-        Some(_) => Err(ToolError::invalid(format!("{key} must be a number"))),
+        Some(other) => Err(ToolError::invalid_at(
+            key,
+            format!("Expected number, received {}", json_type(other)),
+        )),
     }
 }
 
@@ -135,7 +164,10 @@ pub fn bool_setting(settings: &Value, key: &str, fallback: bool) -> Result<bool,
     match settings.get(key) {
         None | Some(Value::Null) => Ok(fallback),
         Some(Value::Bool(b)) => Ok(*b),
-        Some(_) => Err(ToolError::invalid(format!("{key} must be a boolean"))),
+        Some(other) => Err(ToolError::invalid_at(
+            key,
+            format!("Expected boolean, received {}", json_type(other)),
+        )),
     }
 }
 
@@ -144,7 +176,10 @@ pub fn string_setting(settings: &Value, key: &str) -> Result<Option<String>, Too
     match settings.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.clone())),
-        Some(_) => Err(ToolError::invalid(format!("{key} must be a string"))),
+        Some(other) => Err(ToolError::invalid_at(
+            key,
+            format!("Expected string, received {}", json_type(other)),
+        )),
     }
 }
 
@@ -161,12 +196,19 @@ pub fn enum_setting(
             if allowed.contains(&s.as_str()) {
                 Ok(s.clone())
             } else {
-                Err(ToolError::invalid(format!(
-                    "{key} must be one of: {}",
-                    allowed.join(", ")
-                )))
+                Err(ToolError::invalid_at(
+                    key,
+                    format!(
+                        "Invalid enum value. Expected {}, received {}",
+                        allowed.join(" | "),
+                        s
+                    ),
+                ))
             }
         }
-        Some(_) => Err(ToolError::invalid(format!("{key} must be a string"))),
+        Some(other) => Err(ToolError::invalid_at(
+            key,
+            format!("Expected string, received {}", json_type(other)),
+        )),
     }
 }

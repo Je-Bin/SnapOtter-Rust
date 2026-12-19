@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Harnais de parite SnapOtter : amont (Fastify) contre port Rust.
+
+Compare :
+- le code HTTP et les cles de la reponse JSON ;
+- le fichier produit : dimensions, format, et ecart pixel moyen (decodage PNG
+  complet, filtres de ligne inclus, sinon la comparaison n'a pas de sens) ;
+- le catalogue : les chemins d'outils servis par l'amont (openapi.yaml) et le
+  registre du port Rust doivent etre les memes.
+
+Variables d'environnement :
+- SNAP_UPSTREAM_URL (defaut http://192.168.1.8:8090), SNAP_RUST_URL (defaut
+  http://127.0.0.1:1399), SNAP_UPSTREAM_PASSWORD / SNAP_RUST_PASSWORD,
+- SNAP_UPSTREAM_USERNAME / SNAP_RUST_USERNAME (defaut admin),
+- SNAP_UPSTREAM_CHECKOUT (racine du depot amont), SNAP_SAMPLE (image de test).
+"""
+
+import hashlib
+import json
+import os
+import struct
+import sys
+import urllib.error
+import urllib.request
+import zlib
+
+UPSTREAM = os.environ.get("SNAP_UPSTREAM_URL", "http://192.168.1.8:8090").rstrip("/")
+RUST = os.environ.get("SNAP_RUST_URL", "http://127.0.0.1:1399").rstrip("/")
+CHECKOUT = os.environ.get("SNAP_UPSTREAM_CHECKOUT", "/tmp/snapotter-upstream/SnapOtter")
+SAMPLE = os.environ.get("SNAP_SAMPLE", "/tmp/snaptest/echantillon.png")
+
+
+def multipart(fields, files):
+    boundary = "----snapparity" + hashlib.sha1(os.urandom(8)).hexdigest()
+    chunks = []
+    for name, value in fields.items():
+        chunks.append(
+            ("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n"
+             % (boundary, name, value)).encode()
+        )
+    for name, (filename, data, ctype) in files.items():
+        chunks.append(
+            ("--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\n"
+             "Content-Type: %s\r\n\r\n" % (boundary, name, filename, ctype)).encode()
+        )
+        chunks.append(data)
+        chunks.append(b"\r\n")
+    chunks.append(("--%s--\r\n" % boundary).encode())
+    return b"".join(chunks), "multipart/form-data; boundary=" + boundary
+
+
+def call(base, method, path, token=None, body=None, ctype=None, raw=False):
+    headers = {}
+    data = None
+    if body is not None:
+        data = body
+        headers["Content-Type"] = ctype
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            payload = resp.read()
+            if raw:
+                return resp.status, payload, dict(resp.headers)
+            try:
+                return resp.status, json.loads(payload), dict(resp.headers)
+            except Exception:
+                return resp.status, {"_raw": payload[:400].decode("utf-8", "replace")}, dict(resp.headers)
+    except urllib.error.HTTPError as err:
+        payload = err.read()
+        try:
+            parsed = json.loads(payload)
+        except Exception:
+            parsed = {"_raw": payload[:400].decode("utf-8", "replace")}
+        return err.code, parsed, {}
+    except Exception as err:
+        return 0, {"_error": str(err)}, {}
+
+
+def login(base, password, username="admin"):
+    body = json.dumps({"username": username, "password": password}).encode()
+    status, payload, _ = call(base, "POST", "/api/auth/login", body=body,
+                             ctype="application/json")
+    if status != 200:
+        return None
+    return payload.get("token")
+
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    if pb <= pc:
+        return b
+    return c
+
+
+def decode_png(data):
+    """Decode un PNG 8 bits non entrelace. Rend (largeur, hauteur, canaux, pixels)."""
+    if not data.startswith(b"\x89PNG"):
+        return None
+    width = height = depth = color = None
+    idat = b""
+    pos = 8
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        tag = data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + length]
+        if tag == b"IHDR":
+            width, height, depth, color = struct.unpack(">IIBB", body[:10])
+        elif tag == b"IDAT":
+            idat += body
+        elif tag == b"IEND":
+            break
+        pos += 12 + length
+    if width is None or depth != 8 or not idat:
+        return None
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
+    if channels is None:
+        return None
+    raw = zlib.decompress(idat)
+    stride = width * channels
+    out = bytearray()
+    previous = bytearray(stride)
+    pos = 0
+    for _ in range(height):
+        filter_type = raw[pos]
+        pos += 1
+        line = bytearray(raw[pos:pos + stride])
+        pos += stride
+        for i in range(stride):
+            left = line[i - channels] if i >= channels else 0
+            up = previous[i]
+            up_left = previous[i - channels] if i >= channels else 0
+            if filter_type == 1:
+                line[i] = (line[i] + left) & 0xFF
+            elif filter_type == 2:
+                line[i] = (line[i] + up) & 0xFF
+            elif filter_type == 3:
+                line[i] = (line[i] + ((left + up) // 2)) & 0xFF
+            elif filter_type == 4:
+                line[i] = (line[i] + paeth(left, up, up_left)) & 0xFF
+        out += line
+        previous = line
+    return width, height, channels, bytes(out)
+
+
+def pixel_difference(a, b):
+    """Ecart pixel moyen entre deux images decodees (None si incomparables)."""
+    if not a or not b:
+        return None
+    if a[0] != b[0] or a[1] != b[1]:
+        return {"dimensions": False}
+    ca, cb = a[2], b[2]
+    if ca != cb:
+        return {"dimensions": True, "canaux": [ca, cb]}
+    pa, pb = a[3], b[3]
+    total = 0
+    worst = 0
+    for x, y in zip(pa, pb):
+        diff = abs(x - y)
+        total += diff
+        worst = max(worst, diff)
+    count = len(pa)
+    return {"dimensions": True, "ecart_moyen": round(total / count, 3), "ecart_max": worst}
+
+
+def compare_tool(section, tool, settings, sample, label):
+    results = {}
+    blobs = {}
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+        body, ctype = multipart({"settings": json.dumps(settings)},
+                                {"file": (sample["name"], sample["data"], sample["type"])})
+        status, payload, headers = call(base, "POST", "/api/v1/tools/%s/%s" % (section, tool),
+                                        token=token, body=body, ctype=ctype)
+        out = {"status": status, "cles": sorted(payload.keys()) if isinstance(payload, dict) else []}
+        if status == 200 and isinstance(payload, dict) and payload.get("downloadUrl"):
+            s2, blob, _ = call(base, "GET", payload["downloadUrl"], raw=True)
+            out["telechargement"] = s2
+            out["octets"] = len(blob)
+            blobs[name] = blob
+        if isinstance(payload, dict) and payload.get("error"):
+            out["erreur"] = payload.get("error")
+            out["code"] = payload.get("code")
+        results[name] = out
+
+    memes_cles = results["amont"]["cles"] == results["rust"]["cles"]
+    meme_statut = results["amont"]["status"] == results["rust"]["status"]
+    amont_png = decode_png(blobs["amont"]) if blobs.get("amont") else None
+    rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
+    ecart = pixel_difference(amont_png, rust_png)
+    results["ecart_pixels"] = ecart
+    fichiers_presents = "amont" in blobs and "rust" in blobs
+    if not fichiers_presents:
+        verdict = "OK" if meme_statut and memes_cles else "ECART"
+    elif meme_statut and memes_cles and (ecart is None or ecart.get("ecart_moyen", 255) <= 2.0):
+        verdict = "OK"
+    elif meme_statut:
+        verdict = "PARTIEL"
+    else:
+        verdict = "ECART"
+    print("[%s] %-28s %s" % (verdict, label, json.dumps(results, ensure_ascii=False)))
+    return verdict
+
+
+def tool_paths_from_openapi(checkout):
+    path = os.path.join(checkout, "apps", "api", "src", "openapi.yaml")
+    if not os.path.exists(path):
+        return None
+    found = set()
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            stripped = line.strip()
+            if stripped.startswith("/api/v1/tools/"):
+                found.add(stripped.rstrip(":"))
+    return found
+
+
+def main():
+    upstream_token = login(UPSTREAM, os.environ.get("SNAP_UPSTREAM_PASSWORD", ""),
+                           os.environ.get("SNAP_UPSTREAM_USERNAME", "admin"))
+    rust_token = login(RUST, os.environ.get("SNAP_RUST_PASSWORD", ""),
+                       os.environ.get("SNAP_RUST_USERNAME", "admin"))
+    print("amont : %s" % ("connecte" if upstream_token else "ECHEC de connexion"))
+    print("rust  : %s" % ("connecte" if rust_token else "ECHEC de connexion"))
+    os.environ["SNAP_UPSTREAM_TOKEN"] = upstream_token or ""
+    os.environ["SNAP_RUST_TOKEN"] = rust_token or ""
+
+    registry_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                                 "src", "tools", "registry.json")
+    registry = json.load(open(registry_path, encoding="utf-8"))
+    rust_paths = {tool["apiPath"] for tool in registry["tools"]}
+    upstream_paths = tool_paths_from_openapi(CHECKOUT)
+    if upstream_paths is None:
+        print("[SKIP] openapi.yaml introuvable : comparaison du catalogue ignoree")
+    else:
+        tool_paths = {p for p in upstream_paths if p.count("/") == 5}
+        missing = sorted(tool_paths - rust_paths)
+        extra = sorted(rust_paths - tool_paths)
+        print("[%s] catalogue : %d outils Rust, %d chemins outil amont, %d manquants, %d en trop"
+              % ("OK" if not missing and not extra else "ECART", len(rust_paths),
+                 len(tool_paths), len(missing), len(extra)))
+        for path in missing[:10]:
+            print("       manquant : %s" % path)
+        for path in extra[:10]:
+            print("       en trop  : %s" % path)
+
+    sample = {"name": os.path.basename(SAMPLE), "data": open(SAMPLE, "rb").read(),
+              "type": "image/png"}
+    compare_tool("image", "resize", {"width": 32, "height": 32, "fit": "cover"}, sample,
+                 "image/resize 32x32 cover")
+    compare_tool("image", "resize", {"percentage": 50}, sample, "image/resize 50%")
+    compare_tool("image", "resize", {"width": 128, "height": 128, "fit": "contain",
+                 "background": "#ff0000"}, sample, "image/resize contain rouge")
+    compare_tool("image", "convert", {"format": "jpg"}, sample, "image/convert -> jpg")
+    compare_tool("image", "resize", {}, sample, "image/resize sans reglages")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -58,12 +58,14 @@ fn resolve_target(settings: &Value) -> Result<Target, ToolError> {
 
     if unit != "px" {
         if percentage.is_some() {
-            return Err(ToolError::invalid(
+            return Err(ToolError::invalid_at(
+                "unit",
                 "A physical unit cannot be combined with percentage",
             ));
         }
         if preset.is_some() {
-            return Err(ToolError::invalid(
+            return Err(ToolError::invalid_at(
+                "unit",
                 "A physical unit cannot be combined with a preset",
             ));
         }
@@ -71,14 +73,16 @@ fn resolve_target(settings: &Value) -> Result<Target, ToolError> {
 
     if preset.is_some() {
         if width.is_some() || height.is_some() || percentage.is_some() {
-            return Err(ToolError::invalid(
+            return Err(ToolError::invalid_at(
+                "preset",
                 "A preset sets the size; use width, height, or percentage without a preset",
             ));
         }
     }
 
     if width.is_none() && height.is_none() && percentage.is_none() && preset.is_none() {
-        return Err(ToolError::invalid(
+        return Err(ToolError::invalid_at(
+            "width",
             "At least one of width, height, percentage, or preset is required",
         ));
     }
@@ -120,7 +124,8 @@ fn resolve_target(settings: &Value) -> Result<Target, ToolError> {
             (Some(w), None) => Target { width: w as u32, height: 0 },
             (None, Some(h)) => Target { width: 0, height: h as u32 },
             (None, None) => {
-                return Err(ToolError::invalid(
+                return Err(ToolError::invalid_at(
+                    "width",
                     "At least one of width, height, percentage, or preset is required",
                 ))
             }
@@ -253,11 +258,22 @@ fn decode(data: &[u8]) -> Result<DynamicImage, ToolError> {
 }
 
 /// Ecrit une image dans le format demande.
+///
+/// La qualite JPEG par defaut est 80, comme sharp : a qualite differente les
+/// fichiers produits ne sont plus comparables octet pour octet.
 fn encode(img: &DynamicImage, format: ImageFormat) -> Result<Vec<u8>, ToolError> {
     let mut out: Vec<u8> = Vec::new();
-    let mut cursor = Cursor::new(&mut out);
-    img.write_to(&mut cursor, format)
-        .map_err(|e| ToolError::failed(format!("Cannot encode image: {e}")))?;
+    let cursor = Cursor::new(&mut out);
+    if format == ImageFormat::Jpeg {
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(cursor, 80);
+        encoder
+            .encode_image(&img.to_rgb8())
+            .map_err(|e| ToolError::failed(format!("Cannot encode image: {e}")))?;
+    } else {
+        let mut cursor = cursor;
+        img.write_to(&mut cursor, format)
+            .map_err(|e| ToolError::failed(format!("Cannot encode image: {e}")))?;
+    }
     Ok(out)
 }
 
@@ -369,11 +385,8 @@ impl ToolHandler for Resize {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
-            result: serde_json::json!({
-                "width": output.width(),
-                "height": output.height(),
-                "format": extension,
-            }),
+            // L'amont n'ajoute pas de champs au resultat pour resize.
+            result: serde_json::json!({}),
         })
     }
 }
@@ -403,7 +416,7 @@ impl ToolHandler for Convert {
             content_type: content_type.to_string(),
             data,
             warnings: Vec::new(),
-            result: serde_json::json!({ "format": extension }),
+            result: serde_json::json!({}),
         })
     }
 }
