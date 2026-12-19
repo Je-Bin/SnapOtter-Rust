@@ -485,7 +485,9 @@ avant la comparaison, afin que les routes publiques restent publiques
 quand l application est servie sous un prefixe.
 
 **Les corps JSON sont lus comme l amont.** Le type de contenu decide :
-absent ou inconnu, la reponse est 415 `Unsupported Media Type` ; `text/plain`
+absent ou inconnu, la reponse est 415 `Unsupported Media Type` — sauf sur
+`pipeline/save` et ses voisines, ou l amont analyse le corps multipart et
+repond 400 avec la liste des details la ou le port repond 415 ; `text/plain`
 donne 400 `Invalid settings` (le corps arrive comme une chaine) ; un corps
 JSON vide donne 400 `Invalid settings` (le reglage manque) ; un corps JSON
 malforme donne 400 `Malformed JSON in request body`. Le port reproduit ces
