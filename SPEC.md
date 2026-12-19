@@ -150,8 +150,8 @@ points par pouce), comme en amont.
 ### Ecarts connus (mesures par le harnais)
 
 Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
-entre l instance en service et le port : 200 sont identiques, 5 sont
-proches (difference de rendu) et 3 different par le moteur employe.
+entre l instance en service et le port : 201 sont identiques, 5 sont
+proches (difference de rendu) et 2 different par le moteur employe.
 
 | Cas | Amont | Rust | Ecart |
 |---|---|---|---|
@@ -162,7 +162,7 @@ proches (difference de rendu) et 3 different par le moteur employe.
 | rotate 45 | libvips | crate image | moyen 2,9 (direction et canevas conformes) |
 | lqip-placeholder | libvips | crate image | moyen 6,7 (flou gaussien contre flou box) |
 | ocr (image) | Tesseract, detection de script | Tesseract, balayage des modeles | texte different quand l image ne contient que quelques caracteres : la detection de script echoue sous dix caracteres, l amont la reussit |
-| video-speed | ffmpeg du conteneur amont | ffmpeg du port | duree de 1,6 s contre 1,5 s |
+| video-speed | ffmpeg 8.1.2 | ffmpeg 8.1.4 | **identique** : le port embarque la meme serie de ffmpeg que l amont |
 | beautify | sharp + SVG | crate image + ImageMagick | fond, marge et angle conformes, ombre et anticrenelage differents |
 | chart-maker (barres, secteurs) | SVG + sharp (librsvg) | SVG + ImageMagick (librsvg) | memes donnees, meme geometrie, rendu de police different |
 | meme-generator | contours SVG | ImageMagick | **identique** : meme mise en page, meme rendu des lettres |
@@ -437,6 +437,29 @@ quand il est illisible ; le port fait de meme sur les routes a corps JSON
 (generation de QR et de codes-barres, capture d'ecran, pipelines,
 telechargement groupe, suppression par lot, recherche d'URL) au lieu de
 repondre 415.
+### Les versions des moteurs
+
+L'amont et le port doivent employer les memes versions de moteur : une
+difference de version se voit dans le resultat (duree d une video, rendu
+d un texte). Les versions retenues sont celles du conteneur en service :
+
+| Moteur | Amont | Port |
+|---|---|---|
+| ffmpeg | 8.1.2 | 8.1 (binaire statique) |
+| sharp / libvips | 8.18.7 | 8.16.1 (paquet Debian) |
+| ImageMagick | 6.9.x | 6.9.x (paquet Debian) |
+| Tesseract | 5.x | 5.x (paquet Debian) |
+| pandoc | 3.10 | 3.10 (binaire officiel) |
+| pdfcpu | v0.13.0 | v0.13.0 |
+| Ghostscript | 10.x | 10.x |
+| PyMuPDF, pdf2docx, fontTools, zxing-cpp | via le sidecar Python | idem (environnement embarque) |
+
+Le port embarque donc ffmpeg 8.1, la version de l amont : le paquet Debian
+est en 7.1 et produisait une duree video differente de 0,1 s. Le port de
+libvips, lui, reste en 8.16.1 (Debian) alors que sharp embarque 8.18.7 :
+c est la source des ecarts de rendu encore presents sur le redimensionnement,
+la rotation et le flou.
+
 ## 5. Strategie de verification
 
 1. **Parite du catalogue** : les 320 entrees du registre Rust doivent
