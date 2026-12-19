@@ -17,7 +17,7 @@ in-process, memes binaires systeme.
 | 0 — Socle | Cargo, axum, SQLite (schema de production), config alignee sur l'amont, scrypt, sessions, roles | **livre** |
 | 1 — Contrat | /api/auth/*, /api/v1/health, /api/v1/tools (catalogue 303 outils), /api/v1/tools/{section}/{outil}, /api/v1/download/*, /api/v1/jobs/* | **livre** |
 | 2 — Moteur d'outils | Cadre d'execution, DSL de validation zod-compatible, sorties multiples, file de jobs in-process | **livre** |
-| 3 — Outils image | resize, convert, crop, rotate (angles, miroirs), grayscale, compress | **livre** (6/303) |
+| 3 — Outils image | resize, convert, crop, rotate, grayscale, compress, adjust-colors (12 reglages), optimize-for-web, border, circle-crop, rounded-crop, pixelate, vignette, duotone, lqip-placeholder | **livre** (13/303) |
 | 4 — Outils data / fichiers | base64, convert-case, csv-json, yaml-json, merge-csvs, create-zip, extract-zip, merge-text | **livre** (8/303) |
 | 5 — Outils PDF | merge-pdf, split-pdf, rotate-pdf, extract-pages, remove-pages, protect-pdf, unlock-pdf, repair-pdf, linearize-pdf, pdf-to-image, image-to-pdf (qpdf + Ghostscript + apercus) | **livre** (11/303) |
 | 6 — Outils video / audio | convert, resize, rotate, mute, merge, compress, vitesse, decoupe, fondu, silences, normalisation, GIF, sous-titres, forme d'onde, sonnerie, metadonnees | **livre** (26/303) |
