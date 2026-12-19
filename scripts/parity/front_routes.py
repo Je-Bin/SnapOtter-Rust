@@ -30,10 +30,16 @@ GET_ROUTES = [
     "/api/v1/config/analytics",
     "/api/v1/config/auth",
     "/api/v1/config/locale",
-    "/api/v1/files",
     "/api/v1/meme-templates",
-    "/api/v1/pipeline/list",
     "/api/v1/tools/popular",
+]
+
+# Ces deux routes listent les donnees de l instance : on compare la forme
+# de la reponse, pas son contenu (chaque instance a ses fichiers et ses
+# pipelines).
+SHAPE_ROUTES = [
+    "/api/v1/files",
+    "/api/v1/pipeline/list",
 ]
 
 POST_ROUTES = [
@@ -122,6 +128,31 @@ def shape(body):
     return out
 
 
+def list_shape(body):
+    # La forme d une liste : ses cles, et la forme de son premier element.
+    # Le nombre d elements depend de l instance (fichiers, pipelines), on
+    # ne compare donc pas leur contenu.
+    try:
+        payload = json.loads(body)
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    out = {}
+    for key, value in payload.items():
+        if isinstance(value, list):
+            premier = value[0] if value else None
+            if not value:
+                out[key] = "liste vide"
+            elif isinstance(premier, dict):
+                out[key] = sorted(premier.keys())
+            else:
+                out[key] = type(premier).__name__
+        else:
+            out[key] = type(value).__name__
+    return out
+
+
 def main():
     up_token = login(UP, UP_USER, UP_PASSWORD)
     rs_token = login(RS, RS_USER, RS_PASSWORD)
@@ -141,6 +172,24 @@ def main():
             for key in sorted(set(up_shape) | set(rs_shape)):
                 if up_shape.get(key) != rs_shape.get(key):
                     print("         %s : amont=%r port=%r" % (key, up_shape.get(key), rs_shape.get(key)))
+    for path in SHAPE_ROUTES:
+        total += 1
+        up_status, up_body = get(UP, up_token, path)
+        rs_status, rs_body = get(RS, rs_token, path)
+        up_shape, rs_shape = list_shape(up_body), list_shape(rs_body)
+        if up_status == rs_status and up_shape == rs_shape:
+            print("[OK]    %-46s %s" % (path, up_status))
+            continue
+        ecarts += 1
+        print("[ECART] %-46s amont=%s port=%s" % (path, up_status, rs_status))
+        if isinstance(up_shape, dict) and isinstance(rs_shape, dict):
+            for key in sorted(set(up_shape) | set(rs_shape)):
+                if up_shape.get(key) == rs_shape.get(key):
+                    continue
+                # Une liste vide ne dit rien de la forme de ses elements.
+                if "liste vide" in (up_shape.get(key), rs_shape.get(key)):
+                    continue
+                print("         %s : amont=%r port=%r" % (key, up_shape.get(key), rs_shape.get(key)))
     for path, fields in POST_ROUTES:
         total += 1
         up_status, up_body = post_file(UP, up_token, path, fields)
