@@ -113,6 +113,8 @@ migre se connecte avec son mot de passe d origine.
 - `scripts/parity/compare.py` — harnais de parite amont / port Rust.
 - `scripts/parity/contract_matrix.py` — controle du contrat HTTP (ordre
   authentification / 404 / 415 / 501 / 400-406) sur 41 cas mesures.
+- `scripts/parity/headers.py` — controle des en-tetes HTTP (securite, debit)
+  sur 6 cas mesures.
 - `scripts/build/image.sh` — construction reproductible de l'image (le front
   est versionne, rien n'est extrait du conteneur amont).
 
