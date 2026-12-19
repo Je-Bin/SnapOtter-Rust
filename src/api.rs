@@ -174,6 +174,27 @@ pub fn router(state: AppState) -> Router {
             get(app_surface::get_settings).put(app_surface::put_settings),
         )
         .route(&format!("{base}/api/v1/files"), get(app_surface::list_files))
+        // Bibliotheque de fichiers.
+        .route(
+            &format!("{base}/api/v1/files/upload"),
+            post(crate::files::upload_files),
+        )
+        .route(
+            &format!("{base}/api/v1/files/save-result"),
+            post(crate::files::save_result),
+        )
+        .route(
+            &format!("{base}/api/v1/files/{{id}}/download"),
+            get(crate::files::download_file),
+        )
+        .route(
+            &format!("{base}/api/v1/files/{{id}}/thumbnail"),
+            get(crate::files::thumbnail),
+        )
+        .route(
+            &format!("{base}/api/v1/files"),
+            axum::routing::delete(crate::files::delete_files),
+        )
         .route(
             &format!("{base}/api/v1/api-keys"),
             get(app_surface::list_api_keys).post(app_surface::create_api_key),

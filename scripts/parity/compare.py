@@ -385,6 +385,42 @@ def compare_session():
     return verdict
 
 
+def compare_library():
+    """Compare un cycle de bibliotheque : envoi, telechargement, suppression.
+
+    Les identifiants et les horodatages sont propres a l'instance : seule la
+    forme des reponses est comparee.
+    """
+    sample = open("/tmp/snaptest/photo.jpg", "rb").read()
+    results = {}
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+        body, ctype = multipart({}, {"files": ("photo.jpg", sample, "image/jpeg")})
+        status, payload, _ = call(base, "POST", "/api/v1/files/upload", token=token,
+                                 body=body, ctype=ctype)
+        entry = {"status": status}
+        if status == 201:
+            files = payload.get("files", [])
+            entry["cles"] = sorted(files[0].keys()) if files else []
+            if files:
+                file_id = files[0]["id"]
+                s2, blob, _ = call(base, "GET", "/api/v1/files/" + file_id + "/download",
+                                   token=token, raw=True)
+                entry["telechargement"] = (s2, len(blob))
+                s3, _ = call(base, "DELETE", "/api/v1/files", token=token,
+                             body=json.dumps({"ids": [file_id]}).encode(),
+                             ctype="application/json")
+                entry["suppression"] = s3
+        else:
+            entry["erreur"] = payload.get("error")
+        results[name] = entry
+    identique = results["amont"] == results["rust"]
+    verdict = "OK" if identique else "ECART"
+    print("[%s] %-28s %s" % (verdict, "bibliotheque",
+                             json.dumps(results.get("rust"), ensure_ascii=False)[:180]))
+    return verdict
+
+
 def compare_features():
     """Compare la liste des packs de fonctions.
 
@@ -934,6 +970,7 @@ def main():
     compare_get("/api/v1/preferences", "preferences")
     compare_settings()
     compare_get("/api/v1/files", "files")
+    compare_library()
     compare_get("/api/v1/api-keys", "api-keys")
     return 0
 

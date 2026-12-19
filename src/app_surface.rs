@@ -556,18 +556,22 @@ pub async fn list_files(
     let params: Vec<&dyn rusqlite::ToSql> = args.iter().map(|value| value.as_ref()).collect();
     let rows = stmt
         .query_map(params.as_slice(), |row| {
+            // La forme est celle de serializeFile en amont : ni
+            // l'identifiant de stockage ni le proprietaire n'y figurent.
             Ok(json!({
                 "id": row.get::<_, String>(0)?,
-                "userId": row.get::<_, Option<String>>(1)?,
                 "originalName": row.get::<_, String>(2)?,
-                "storedName": row.get::<_, String>(3)?,
                 "mimeType": row.get::<_, String>(4)?,
                 "size": row.get::<_, i64>(5)?,
                 "width": row.get::<_, Option<i64>>(6)?,
                 "height": row.get::<_, Option<i64>>(7)?,
                 "version": row.get::<_, i64>(8)?,
                 "parentId": row.get::<_, Option<String>>(9)?,
-                "toolChain": row.get::<_, Option<String>>(10)?,
+                "toolChain": row
+                    .get::<_, Option<String>>(10)?
+                    .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                    .and_then(|value| value.as_array().cloned())
+                    .unwrap_or_default(),
                 "createdAt": row.get::<_, String>(11)?,
             }))
         })

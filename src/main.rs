@@ -11,6 +11,7 @@ mod config;
 mod db;
 mod errors;
 mod feature_status;
+mod files;
 mod jobs;
 mod oidc;
 mod permissions;
