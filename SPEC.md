@@ -149,7 +149,11 @@ points par pouce), comme en amont.
 
 ### Ecarts connus (mesures par le harnais)
 
-| Cas | Amont | Rust | Ecart pixel |
+Le harnais compare 194 cas (code HTTP, cles de reponse, fichier produit)
+entre l instance en service et le port : 184 sont identiques, 6 sont
+proches (difference de rendu) et 4 different par le moteur employe.
+
+| Cas | Amont | Rust | Ecart |
 |---|---|---|---|
 | resize 32x32 cover | libvips | crate image | moyen 0,125 / max 5 |
 | resize contain | libvips | crate image | moyen 2,3 / max 86 |
@@ -157,17 +161,27 @@ points par pouce), comme en amont.
 | rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 45 | libvips | crate image | moyen 2,9 (direction et canevas conformes) |
 | lqip-placeholder | libvips | crate image | moyen 6,7 (flou gaussien contre flou box) |
-| ocr (image) | Tesseract, detection de script | Tesseract, balayage des modeles | texte different quand l'image ne contient que quelques caracteres : la detection de script de Tesseract echoue sous dix caracteres, l'amont la reussit |
+| ocr (image) | Tesseract, detection de script | Tesseract, balayage des modeles | texte different quand l image ne contient que quelques caracteres : la detection de script echoue sous dix caracteres, l amont la reussit |
+| video-speed | ffmpeg du conteneur amont | ffmpeg du port | duree de 1,6 s contre 1,5 s |
+| beautify | sharp + SVG | crate image + ImageMagick | fond, marge et angle conformes, ombre et anticrenelage differents |
+| chart-maker (barres, secteurs) | SVG + sharp (librsvg) | SVG + ImageMagick (librsvg) | memes donnees, meme geometrie, rendu de police different |
+| meme-generator | contours SVG | ImageMagick | la mise en page est identique, le rendu des lettres differe |
+| qr-generate | npm qrcode | qrencode | la matrice encodee est valide et se decode, mais le module choisi peut differer |
 
 Les differences residuelles viennent du noyau de reechantillonnage : sharp
 (libvips) utilise une transformation affine avec premultiplication, la crate
-`image` un filtrage bilineaire. Les geometries (dimensions, recadrage,
+image un filtrage bilineaire. Les geometries (dimensions, recadrage,
 miroirs, sens de rotation, canevas elargi) sont conformes ; seule la finesse du
 filtrage differe, dans les zones a fort contraste.
 
-Un outil dont une dependance native manque n'est pas casse : il repond avec
-une erreur propre (comme le feature bundle de l'amont).
+Les outils qui partagent le moteur de l amont rendent un fichier identique
+au pixel pres : smart-crop (libvips), content-aware-resize (caire),
+pdf-to-word (pdf2docx), redact-pdf et sign-pdf (PyMuPDF),
+convert-font (fontTools), barcode-read (ZXing C++), html-to-image
+(Playwright et Chromium), collage, csv-excel, json-xml, xml-to-csv.
 
+Un outil dont une dependance native manque n est pas casse : il repond avec
+une erreur propre (comme le feature bundle de l amont).
 ### Les packs de fonctions IA (bundles)
 
 L'amont installe les modeles d'IA a part, par pack telechargeable. Sur

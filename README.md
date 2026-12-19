@@ -68,6 +68,25 @@ SNAP_RUST_USERNAME=... SNAP_RUST_PASSWORD=... \
   python3 scripts/parity/compare.py
 ```
 
+## Migration d une instance en service
+
+Le port lit une base SQLite ; l amont range ses donnees dans un
+PostgreSQL embarque au conteneur. Le script de migration exporte les
+tables de l amont, les importe dans la base du port et recopie les
+fichiers :
+
+```bash
+# export des tables de l amont
+python3 scripts/migrate/instance.py dump --host <hote> --container snapotter --out /tmp/snapotter-dump.json
+# import dans la base du port
+python3 scripts/migrate/instance.py import --dump /tmp/snapotter-dump.json --db /data/snapotter.db
+# fichiers
+python3 scripts/migrate/instance.py files --host <hote> --container snapotter --out /data/files
+```
+
+Les empreintes de mots de passe sont conservees telles quelles : le
+hachage scrypt de l amont et celui du port sont compatibles, un compte
+migre se connecte avec son mot de passe d origine.
 ## Documentation
 
 - `SPEC.md` — specification du portage (contrat, schema, strategie, ecarts).
