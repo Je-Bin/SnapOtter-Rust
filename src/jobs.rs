@@ -77,9 +77,20 @@ pub fn finish_job(
     duration_ms: Option<i64>,
 ) -> rusqlite::Result<()> {
     let conn = db.lock().expect("db");
+    // La progression porte le resultat, comme en amont : la route de suivi
+    // le relit dans progress.result.
+    let progress = match outputs {
+        Some(result) => json!({
+            "percent": 100,
+            "stage": "complete",
+            "result": result,
+        })
+        .to_string(),
+        None => json!({ "percent": 0 }).to_string(),
+    };
     conn.execute(
         "UPDATE jobs SET status = ?2, completed_at = ?3, output_refs = ?4, error = ?5,
-         bytes_out = ?6, duration_ms = ?7 WHERE id = ?1",
+         bytes_out = ?6, duration_ms = ?7, progress = ?8 WHERE id = ?1",
         rusqlite::params![
             job_id,
             status,
@@ -87,13 +98,18 @@ pub fn finish_job(
             outputs.map(|v| v.to_string()),
             error.map(|v| v.to_string()),
             bytes_out,
-            duration_ms
+            duration_ms,
+            progress
         ],
     )?;
     Ok(())
 }
 
 /// Etat d'un job, pour la route /api/v1/jobs/<id>.
+///
+/// La forme suit celle de l'amont : jobId, status, createdAt, progress
+/// (percent et stage), result quand le job a produit une sortie, error quand
+/// il a echoue, et l'URL du flux de progression.
 pub fn job_state(db: &Db, job_id: &str) -> Option<Value> {
     let conn = db.lock().ok()?;
     let mut stmt = conn
@@ -108,24 +124,54 @@ pub fn job_state(db: &Db, job_id: &str) -> Option<Value> {
     let output_refs: Option<String> = row.get(6).ok()?;
     let error: Option<String> = row.get(7).ok()?;
     let progress: Option<String> = row.get(11).ok()?;
-    Some(json!({
-        "id": row.get::<_, String>(0).ok()?,
-        "type": row.get::<_, String>(1).ok()?,
+    let progress_value = progress.and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    let percent = progress_value
+        .as_ref()
+        .and_then(|p| p.get("percent"))
+        .and_then(|p| p.as_f64())
+        .unwrap_or(0.0);
+    let stage = progress_value
+        .as_ref()
+        .and_then(|p| p.get("stage"))
+        .and_then(|s| s.as_str())
+        .map(|s| s.to_string());
+    let result = progress_value
+        .as_ref()
+        .and_then(|p| p.get("result"))
+        .cloned();
+    let error_value = error.and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    let mut body = json!({
+        "jobId": row.get::<_, String>(0).ok()?,
         "status": row.get::<_, String>(2).ok()?,
-        "toolId": row.get::<_, Option<String>>(3).ok()?,
         "createdAt": row.get::<_, String>(4).ok()?,
-        "completedAt": row.get::<_, Option<String>>(5).ok()?,
-        "outputs": output_refs
-            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-            .unwrap_or(Value::Array(Vec::new())),
-        "error": error
-            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok()),
-        "bytesIn": row.get::<_, Option<i64>>(8).ok()?,
-        "bytesOut": row.get::<_, Option<i64>>(9).ok()?,
-        "durationMs": row.get::<_, Option<i64>>(10).ok()?,
-        "progress": progress
-            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok()),
-    }))
+        "progress": { "percent": percent },
+        "progressUrl": format!("/api/v1/jobs/{job_id}/progress"),
+    });
+    if let Some(stage) = stage {
+        body["progress"]["stage"] = json!(stage);
+    }
+    if let Some(result) = result {
+        body["result"] = result;
+    }
+    if let Some(error_value) = error_value {
+        let message = error_value
+            .get("message")
+            .and_then(|m| m.as_str())
+            .unwrap_or("Processing failed")
+            .to_string();
+        let mut error_body = json!({ "message": message });
+        if let Some(code) = error_value.get("code").and_then(|c| c.as_str()) {
+            error_body["code"] = json!(code);
+        }
+        body["error"] = error_body;
+    }
+    let _ = output_refs;
+    let _ = row.get::<_, Option<String>>(3).ok()?;
+    let _ = row.get::<_, Option<String>>(5).ok()?;
+    let _ = row.get::<_, Option<i64>>(8).ok()?;
+    let _ = row.get::<_, Option<i64>>(9).ok()?;
+    let _ = row.get::<_, Option<i64>>(10).ok()?;
+    Some(body)
 }
 
 /// Recupere la liste des jobs en attente.
@@ -230,12 +276,14 @@ async fn execute_job(
                 .storage
                 .write_job_output(job_id, &output.filename, &output.data)
                 .map_err(|e| ToolError::failed(e.to_string()))?;
-            let outputs = json!([{
-                "name": output.filename,
-                "path": stored.to_string_lossy(),
-                "size": output.data.len(),
-                "contentType": output.content_type,
-            }]);
+            // Le resultat du job a la forme de la reponse d'outil : c'est
+            // ce que la route de suivi relit dans progress.result.
+            let outputs = json!({
+                "jobId": job_id,
+                "downloadUrl": format!("/api/v1/download/{job_id}/{}", output.filename),
+                "originalSize": output.data.len(),
+                "processedSize": output.data.len(),
+            });
             let _ = finish_job(
                 &runner.db,
                 job_id,

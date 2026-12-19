@@ -1,0 +1,60 @@
+ name: snapotter-rs
+
+# Port Rust de SnapOtter, a la place du conteneur Node/PostgreSQL/Redis.
+# Les variables sont celles de l'amont : le passage d'un conteneur a l'autre
+# ne change rien au reste de l'infrastructure (vhost Caddy, tuiles Dashy).
+services:
+  snapotter-rs:
+    build:
+      context: .
+      dockerfile: Dockerfile.prebuilt
+    image: snapotter-rs:1.0.0
+    container_name: snapotter-rs
+    restart: unless-stopped
+    cpus: 2
+    mem_limit: '600m'
+    pids_limit: 256
+    environment:
+      PORT: '1349'
+      HOST: '0.0.0.0'
+      LOG_LEVEL: info
+      AUTH_ENABLED: 'true'
+      DEFAULT_USERNAME: admin
+      DEFAULT_PASSWORD: '${SNAPOTTER_ADMIN_PASSWORD}'
+      SKIP_MUST_CHANGE_PASSWORD: 'true'
+      SESSION_DURATION_HOURS: '168'
+      CONCURRENT_JOBS: '2'
+      MAX_UPLOAD_SIZE_MB: '1024'
+      MAX_WORKSPACE_SIZE_GB: '5'
+      FILE_MAX_AGE_HOURS: '24'
+      DEFAULT_LOCALE: fr
+      DEFAULT_THEME: system
+      SNAPOTTER_ANALYTICS_DEFAULT: 'off'
+      SNAPOTTER_TELEMETRY: 'off'
+    volumes:
+      - type: volume
+        source: snapotter_rs_data
+        target: /data
+      - type: volume
+        source: snapotter_rs_workspace
+        target: /tmp/workspace
+    ports:
+      - mode: ingress
+        host_ip: 192.168.1.8
+        target: 1349
+        published: '8092'
+        protocol: tcp
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:1349/api/v1/health) || code=000; [ "$code" = "200" ]'
+      timeout: 10s
+      interval: 1m0s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  snapotter_rs_data:
+    name: snapotter_rs_data
+  snapotter_rs_workspace:
+    name: snapotter_rs_workspace

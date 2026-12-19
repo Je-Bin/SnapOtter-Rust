@@ -226,6 +226,24 @@ def media_info(blob, suffix):
     }
 
 
+
+
+def wait_for_job(base, status_url, token, timeout_s=180):
+    """Attend la fin d'un job (outil long) et rend son etat final."""
+    import time
+    deadline = time.time() + timeout_s
+    last = {}
+    while time.time() < deadline:
+        status, payload, _ = call(base, "GET", status_url, token=token)
+        if not isinstance(payload, dict):
+            return {"status": "unknown"}
+        last = payload
+        state = payload.get("status")
+        if state in ("completed", "failed", "canceled"):
+            return payload
+        time.sleep(1)
+    return last
+
 def compare_tool(section, tool, settings, sample, label):
     """Compare un outil multipart. `sample` est un echantillon ou une liste."""
     samples = sample if isinstance(sample, list) else [sample]
@@ -241,6 +259,19 @@ def compare_tool(section, tool, settings, sample, label):
         status, payload, headers = call(base, "POST", "/api/v1/tools/%s/%s" % (section, tool),
                                         token=token, body=body, ctype=ctype)
         out = {"status": status, "cles": sorted(payload.keys()) if isinstance(payload, dict) else []}
+        # Outils longs : la reponse est un 202 avec une URL de suivi.
+        # On attend la fin du job pour comparer le fichier produit.
+        if status == 202 and isinstance(payload, dict) and payload.get("statusUrl"):
+            final = wait_for_job(base, payload["statusUrl"], token)
+            out["job"] = final.get("status")
+            result = final.get("result") if isinstance(final.get("result"), dict) else final
+            if result.get("downloadUrl"):
+                s3, blob3, _ = call(base, "GET", result["downloadUrl"], raw=True)
+                out["telechargement"] = s3
+                out["octets"] = len(blob3)
+                blobs[name] = blob3
+            else:
+                out["erreur_job"] = final.get("error")
         if status == 200 and isinstance(payload, dict) and payload.get("downloadUrl"):
             s2, blob, _ = call(base, "GET", payload["downloadUrl"], raw=True)
             out["telechargement"] = s2

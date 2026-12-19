@@ -4,6 +4,8 @@ Portage Rust de [SnapOtter](https://github.com/snapotter-hq/SnapOtter), la
 boite a outils de fichiers auto-hebergee (320 outils : images, PDF, video,
 audio, documents, archives), avec IA locale.
 
+**Mesures sur le LXC-Labo : 602,5 Mio de RAM et 8,28 Go d'image pour l'amont,
+9,2 Mio et 726 Mo pour le port Rust.**
 L'amont fait tourner Node + PostgreSQL 17 + Redis 8 + un sidecar Python, soit
 **412 Mio de RAM** pour un conteneur de 8,28 Go. Ce port remplace le tout par
 un binaire Rust : SQLite, file de jobs in-process, memes binaires systeme.

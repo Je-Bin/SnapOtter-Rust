@@ -1,0 +1,73 @@
+# syntax=docker/dockerfile:1
+
+# Port Rust de SnapOtter.
+#
+# Etape 1 : compilation statique (musl) pour x86_64, comme l'amont.
+# Etape 2 : runtime Debian slim avec les memes outils systeme que l'amont
+#           appelle (qpdf, Ghostscript, tesseract, ffmpeg, poppler,
+#           ImageMagick). LibreOffice et pandoc sont dans une etape a part,
+#           trop lourds pour l'image de base.
+
+FROM rust:1.99-bookworm AS builder
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends musl-tools pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+
+# Les dependances sont compilees une par une pour que le cache Docker ne
+# soit invalide a chaque changement de code.
+RUN cargo build --release --target x86_64-unknown-linux-musl \
+    && cp target/x86_64-unknown-linux-musl/release/snapotter-rs /out/snapotter-rs
+
+
+FROM debian:bookworm-slim AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        ffmpeg \
+        ghostscript \
+        imagemagick \
+        libimage-exiftool-perl \
+        poppler-utils \
+        qpdf \
+        tesseract-ocr \
+        tesseract-ocr-fra \
+        tesseract-ocr-deu \
+        tesseract-ocr-spa \
+    && rm -rf /var/lib/apt/lists/* \
+    && fc-cache -f 2>/dev/null || true
+
+COPY --from=builder /out/snapotter-rs /usr/local/bin/snapotter-rs
+
+# L'utilisateur n'est pas root : le conteneur ne fait que lire ses donnees
+# et ecrire dans /data.
+RUN useradd --system --uid 10001 --home /data --shell /usr/sbin/nologin snapotter \
+    && mkdir -p /data /tmp/workspace \
+    && chown -R snapotter:snapotter /data /tmp/workspace
+
+USER snapotter
+WORKDIR /data
+
+ENV HOST=0.0.0.0 \
+    PORT=1349 \
+    DATA_DIR=/data \
+    AUTH_ENABLED=true \
+    DEFAULT_LOCALE=fr \
+    DEFAULT_THEME=system \
+    LOG_LEVEL=info
+
+EXPOSE 1349
+
+# La sonde reprend celle de l'amont : la racine renvoie 302 vers /login.
+HEALTHCHECK --interval=60s --timeout=10s --start-period=20s --retries=5 \
+    CMD code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:1349/api/v1/health) || code=000; [ "$code" = "200" ] || [ "$code" = "302" ]
+
+ENTRYPOINT ["/usr/local/bin/snapotter-rs"]

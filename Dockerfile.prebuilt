@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+
+# Image construite a partir d'un binaire deja compile hors du conteneur
+# (utile quand la machine de build n'a pas la toolchain Rust).
+
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        ffmpeg \
+        ghostscript \
+        imagemagick \
+        libimage-exiftool-perl \
+        poppler-utils \
+        qpdf \
+        tesseract-ocr \
+        tesseract-ocr-fra \
+        tesseract-ocr-deu \
+        tesseract-ocr-spa \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY target/x86_64-unknown-linux-musl/release/snapotter-rs /usr/local/bin/snapotter-rs
+
+RUN useradd --system --uid 10001 --home /data --shell /usr/sbin/nologin snapotter \
+    && mkdir -p /data /tmp/workspace \
+    && chown -R snapotter:snapotter /data /tmp/workspace
+
+USER snapotter
+WORKDIR /data
+
+ENV HOST=0.0.0.0 \
+    PORT=1349 \
+    DATA_DIR=/data \
+    AUTH_ENABLED=true \
+    DEFAULT_LOCALE=fr \
+    LOG_LEVEL=info
+
+EXPOSE 1349
+
+HEALTHCHECK --interval=60s --timeout=10s --start-period=20s --retries=5 \
+    CMD code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:1349/api/v1/health) || code=000; [ "$code" = "200" ] || [ "$code" = "302" ]
+
+ENTRYPOINT ["/usr/local/bin/snapotter-rs"]

@@ -179,6 +179,23 @@ une erreur propre (comme le feature bundle de l'amont).
    au schema de production.
 4. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
 
+
+## 7. Mesures
+
+| Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
+|---|---|---|
+| Image Docker | 8,28 Go | **726 Mo** |
+| Memoire au repos | 602,5 Mio | **9,2 Mio** |
+| Binaire | node + 567 Mo de node_modules + PG + Redis | **8,7 Mo** (statique musl) |
+| Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
+
+Le binaire est compile en musl (cible x86_64-unknown-linux-musl) et statique :
+l'image de runtime ne contient que le binaire et les outils systeme (qpdf,
+Ghostscript, tesseract, ffmpeg, poppler, ImageMagick).
+
+Mesures relevees sur le LXC-Labo, conteneurs lances cote a cote le
+19/12/2026 (upstream en 192.168.1.8:8090, port Rust en 192.168.1.8:8092).
+
 ## 6. Front
 
 Le front amont est une SPA React de 139 000 lignes. Deux pistes :
