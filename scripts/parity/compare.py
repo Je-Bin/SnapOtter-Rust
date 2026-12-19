@@ -407,9 +407,9 @@ def compare_library():
                 s2, blob, _ = call(base, "GET", "/api/v1/files/" + file_id + "/download",
                                    token=token, raw=True)
                 entry["telechargement"] = (s2, len(blob))
-                s3, _ = call(base, "DELETE", "/api/v1/files", token=token,
-                             body=json.dumps({"ids": [file_id]}).encode(),
-                             ctype="application/json")
+                s3, _, _ = call(base, "DELETE", "/api/v1/files", token=token,
+                                  body=json.dumps({"ids": [file_id]}).encode(),
+                                  ctype="application/json")
                 entry["suppression"] = s3
         else:
             entry["erreur"] = payload.get("error")
