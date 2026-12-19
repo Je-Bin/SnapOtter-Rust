@@ -312,6 +312,10 @@ pub struct MediaInfo {
     pub bitrate_kbps: Option<i64>,
     /// Etiquettes du conteneur, cles en minuscules.
     pub tags: Vec<(String, String)>,
+    /// Dimensions de la premiere piste video.
+    pub video_dimensions: Option<(u32, u32)>,
+    /// Frequence d'echantillonnage de la piste audio.
+    pub audio_sample_rate: Option<u32>,
 }
 
 /// Sonde un fichier media avec ffprobe.
@@ -380,6 +384,12 @@ pub fn probe_media(path: &Path) -> Result<MediaInfo, ToolError> {
             match stream.get("codec_type").and_then(|c| c.as_str()) {
                 Some("audio") => {
                     info.has_audio = true;
+                    if info.audio_sample_rate.is_none() {
+                        info.audio_sample_rate = stream
+                            .get("sample_rate")
+                            .and_then(|r| r.as_str())
+                            .and_then(|r| r.parse().ok());
+                    }
                     if info.audio_bits_per_sample.is_none() {
                         info.audio_bits_per_sample = stream
                             .get("bits_per_sample")
@@ -393,7 +403,14 @@ pub fn probe_media(path: &Path) -> Result<MediaInfo, ToolError> {
                             .map(|f| f.to_string());
                     }
                 }
-                Some("video") => info.has_video = true,
+                Some("video") => {
+                    info.has_video = true;
+                    if info.video_dimensions.is_none() {
+                        let width = stream.get("width").and_then(|w| w.as_u64()).unwrap_or(0) as u32;
+                        let height = stream.get("height").and_then(|h| h.as_u64()).unwrap_or(0) as u32;
+                        info.video_dimensions = Some((width, height));
+                    }
+                }
                 _ => {}
             }
         }

@@ -10,6 +10,7 @@ pub mod csv_ops;
 pub mod data_ops;
 pub mod image_family;
 pub mod media_ops;
+pub mod media_ops2;
 pub mod pdf_ops;
 pub mod preview;
 pub mod image_ops;
@@ -204,6 +205,17 @@ pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "convert-audio" => Some(Arc::new(media_ops::ConvertAudio)),
         "video-metadata" => Some(Arc::new(media_ops::VideoMetadata)),
         "audio-metadata" => Some(Arc::new(media_ops::AudioMetadata)),
+        "merge-videos" => Some(Arc::new(media_ops2::MergeVideos)),
+        "merge-audio" => Some(Arc::new(media_ops2::MergeAudio)),
+        "compress-video" => Some(Arc::new(media_ops2::CompressVideo)),
+        "audio-speed" => Some(Arc::new(media_ops2::AudioSpeed)),
+        "video-speed" => Some(Arc::new(media_ops2::VideoSpeed)),
+        "reverse-audio" => Some(Arc::new(media_ops2::ReverseAudio)),
+        "normalize-audio" => Some(Arc::new(media_ops2::NormalizeAudio)),
+        "silence-removal" => Some(Arc::new(media_ops2::SilenceRemoval)),
+        "fade-audio" => Some(Arc::new(media_ops2::FadeAudio)),
+        "trim-audio" => Some(Arc::new(media_ops2::TrimAudio)),
+        "trim-video" => Some(Arc::new(media_ops2::TrimVideo)),
         _ => None,
     }
 }

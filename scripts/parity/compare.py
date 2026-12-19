@@ -487,6 +487,23 @@ def main():
                  "audio/volume-adjust")
     compare_tool("audio", "audio-metadata", {"strip": True}, audio_sample,
                  "audio/audio-metadata")
+    compare_tool("video", "merge-videos", {}, [video_sample, video_sample], "video/merge-videos")
+    compare_tool("audio", "merge-audio", {}, [audio_sample, audio_sample], "audio/merge-audio")
+    compare_tool("video", "compress-video", {"quality": "strong"}, video_sample,
+                 "video/compress-video")
+    compare_tool("video", "compress-video", {"resolution": "480p"}, video_sample,
+                 "video/compress-video 480p")
+    compare_tool("audio", "audio-speed", {"factor": 1.5}, audio_sample, "audio/audio-speed")
+    compare_tool("video", "video-speed", {"factor": 2}, video_sample, "video/video-speed")
+    compare_tool("audio", "reverse-audio", {}, audio_sample, "audio/reverse-audio")
+    compare_tool("audio", "normalize-audio", {}, audio_sample, "audio/normalize-audio")
+    compare_tool("audio", "silence-removal", {}, audio_sample, "audio/silence-removal")
+    compare_tool("audio", "fade-audio", {"fadeInS": 0.5, "fadeOutS": 0.5}, audio_sample,
+                 "audio/fade-audio")
+    compare_tool("audio", "trim-audio", {"mode": "range", "startS": 0.5, "endS": 2}, audio_sample,
+                 "audio/trim-audio")
+    compare_tool("video", "trim-video", {"mode": "range", "startS": 0.5, "endS": 2}, video_sample,
+                 "video/trim-video")
     return 0
 
 
