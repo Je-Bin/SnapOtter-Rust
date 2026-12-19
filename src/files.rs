@@ -394,7 +394,7 @@ pub async fn download_files(
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     let user = require_user(&state, &headers)?;
     let ids: Vec<String> = body
         .get("ids")
@@ -602,7 +602,7 @@ pub async fn delete_files(
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     let user = require_user(&state, &headers)?;
     let ids: Vec<String> = body
         .get("ids")

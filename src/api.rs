@@ -180,16 +180,32 @@ async fn feature_gate(
     next.run(request).await
 }
 
-/// Lit un corps JSON sans exiger l en-tete de type de contenu : l amont
-/// accepte un corps sans content-type et repond 400 quand il est illisible.
-pub(crate) fn parse_json_body(body: &axum::body::Bytes) -> Result<Value, ApiError> {
+/// Lit un corps JSON comme l amont : un type de contenu qui n est pas
+/// JSON donne 415, un corps illisible donne 400.
+pub(crate) fn parse_json_body(
+    headers: &HeaderMap,
+    body: &axum::body::Bytes,
+) -> Result<Value, ApiError> {
+    // L amont refuse un corps dont le type de contenu n est pas JSON,
+    // meme vide : c est un 415, pas une erreur de reglage.
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if !content_type.starts_with("application/json") && !content_type.contains("+json") {
+        return Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "Unsupported Media Type",
+        ));
+    }
     if body.is_empty() {
         // Un corps vide est un reglage manquant, pas un corps illisible.
         let mut error = ApiError::bad_request("Invalid settings");
         error.details = Some("Required".to_string());
         return Err(error);
     }
-    serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Invalid request body"))
+    serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Malformed JSON in request body"))
 }
 /// Construit le routeur.
 pub fn router(state: AppState) -> Router {
@@ -1018,7 +1034,7 @@ async fn json_qr_generate(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     run_json_file_tool(state, headers, "qr-generate", body).await
 }
 
@@ -1028,7 +1044,7 @@ async fn json_barcode_generate(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     run_json_file_tool(state, headers, "barcode-generate", body).await
 }
 
@@ -1038,7 +1054,7 @@ async fn json_html_to_image(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     run_json_file_tool(state, headers, "html-to-image", body).await
 }
 
@@ -1147,7 +1163,7 @@ async fn json_base64(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     run_json_tool(state, headers, "base64", body).await
 }
 
@@ -1157,7 +1173,7 @@ async fn json_aspect_ratio(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     run_json_tool(state, headers, "aspect-ratio-calculator", body).await
 }
 
@@ -1167,7 +1183,7 @@ async fn json_proportion(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     run_json_tool(state, headers, "proportion-calculator", body).await
 }
 
@@ -1177,7 +1193,7 @@ async fn json_convert_case(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     run_json_tool(state, headers, "convert-case", body).await
 }
 

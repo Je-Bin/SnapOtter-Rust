@@ -159,34 +159,14 @@ pub async fn pipeline_save(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let body = parse_json_body(&body)?;
+    let body = parse_json_body(&headers, &body)?;
     let user = require_user(&state, &headers)?;
     if !permissions::role_has(&user.role, "pipelines:own") {
         return Err(ApiError::forbidden("Insufficient permissions"));
     }
-    let name = body
-        .get("name")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| ApiError::bad_request("Invalid pipeline definition"))?
-        .to_string();
-    if name.trim().is_empty() {
-        return Err(ApiError::bad_request("Invalid pipeline definition"));
-    }
-    let description = body
-        .get("description")
-        .and_then(|v| v.as_str())
-        .map(|v| v.to_string());
-    let steps = body
-        .get("steps")
-        .cloned()
-        .unwrap_or(Value::Array(Vec::new()));
-    let step_list = match &steps {
-        Value::Array(items) => items.clone(),
-        _ => return Err(ApiError::bad_request("Invalid pipeline definition")),
-    };
+    let (name, description, steps) = crate::app_surface2::validate_pipeline(&body)?;
     // Chaque etape doit designer un outil connu.
-    for (index, step) in step_list.iter().enumerate() {
-        let tool_id = step.get("toolId").and_then(|v| v.as_str()).unwrap_or("");
+    for (index, (tool_id, _)) in steps.iter().enumerate() {
         if crate::tools::handler(tool_id).is_none() {
             return Err(ApiError::bad_request(format!(
                 "Step {} ({}): Tool not found or not available",

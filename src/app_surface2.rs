@@ -81,28 +81,169 @@ pub async fn pipeline_tools(State(state): State<AppState>) -> Result<Response, A
         .into_response())
 }
 
-/// Une etape de pipeline : un outil et ses reglages.
-fn pipeline_steps(definition: &Value) -> Result<Vec<(String, Value)>, ApiError> {
-    let steps = definition
-        .get("steps")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| ApiError::bad_request("No pipeline definition provided"))?;
-    if steps.is_empty() {
-        return Err(ApiError::bad_request("Pipeline must contain at least one step"));
+/// Nombre maximal d etapes d un pipeline, comme l amont.
+const MAX_PIPELINE_STEPS: usize = 20;
+
+/// Le nom d un type JSON, comme le rapporte zod.
+pub(crate) fn json_type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
     }
-    let mut parsed = Vec::new();
-    for step in steps {
-        let tool_id = step
-            .get("toolId")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ApiError::bad_request("Each step needs a toolId"))?;
-        let settings = step.get("settings").cloned().unwrap_or_else(|| json!({}));
-        parsed.push((tool_id.to_string(), settings));
+}
+
+/// Valide une definition de pipeline comme le fait l amont.
+///
+/// Les refus portent le tableau des details : chemin et message, a la
+/// maniere des issues zod.
+pub(crate) fn validate_pipeline(
+    definition: &Value,
+) -> Result<(String, Option<String>, Vec<(String, Value)>), ApiError> {
+    let mut issues: Vec<Value> = Vec::new();
+    let name = match definition.get("name") {
+        Some(Value::String(text)) => {
+            if text.is_empty() {
+                issues.push(json!({ "path": "name", "message": "Pipeline name is required" }));
+            } else if text.chars().count() > 100 {
+                issues.push(json!({
+                    "path": "name",
+                    "message": "String must contain at most 100 character(s)",
+                }));
+            }
+            text.clone()
+        }
+        Some(other) => {
+            issues.push(json!({
+                "path": "name",
+                "message": format!("Expected string, received {}", json_type_name(other)),
+            }));
+            String::new()
+        }
+        None => {
+            issues.push(json!({ "path": "name", "message": "Required" }));
+            String::new()
+        }
+    };
+    let description = match definition.get("description") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => {
+            if text.chars().count() > 500 {
+                issues.push(json!({
+                    "path": "description",
+                    "message": "String must contain at most 500 character(s)",
+                }));
+            }
+            Some(text.clone())
+        }
+        Some(other) => {
+            issues.push(json!({
+                "path": "description",
+                "message": format!("Expected string, received {}", json_type_name(other)),
+            }));
+            None
+        }
+    };
+    let steps = pipeline_steps(definition, &mut issues);
+    if !issues.is_empty() {
+        let mut error = ApiError::bad_request("Invalid pipeline definition");
+        error = error.with_field("details", Value::Array(issues));
+        return Err(error);
+    }
+    Ok((name, description, steps))
+}
+/// Les etapes d un pipeline, avec les memes refus que l amont.
+///
+/// L amont valide le schema avant d enregistrer : nom obligatoire (1 a 100
+/// caracteres), description facultative (500 caracteres maximum), et des
+/// etapes dont chacune porte un toolId et un objet de reglages. Le refus
+/// reprend la forme de l amont : le message et le tableau des details.
+fn pipeline_steps(definition: &Value, issues: &mut Vec<Value>) -> Vec<(String, Value)> {
+    let steps = match definition.get("steps") {
+        Some(Value::Array(items)) => items.clone(),
+        Some(other) => {
+            issues.push(json!({
+                "path": "steps",
+                "message": format!("Expected array, received {}", json_type_name(other)),
+            }));
+            Vec::new()
+        }
+        None => {
+            issues.push(json!({ "path": "steps", "message": "Required" }));
+            Vec::new()
+        }
+    };
+    if issues.is_empty() && steps.is_empty() {
+        issues.push(json!({
+            "path": "steps",
+            "message": "Pipeline must have at least one step",
+        }));
+    }
+    if steps.len() > MAX_PIPELINE_STEPS {
+        issues.push(json!({
+            "path": "steps",
+            "message": "Pipeline exceeds maximum steps",
+        }));
+    }
+    let mut parsed: Vec<(String, Value)> = Vec::new();
+    for (index, step) in steps.iter().enumerate() {
+        let object = match step.as_object() {
+            Some(object) => object,
+            None => {
+                issues.push(json!({
+                    "path": format!("steps.{index}"),
+                    "message": format!("Expected object, received {}", json_type_name(step)),
+                }));
+                continue;
+            }
+        };
+        let tool_id = match object.get("toolId") {
+            Some(Value::String(text)) => text.clone(),
+            Some(other) => {
+                issues.push(json!({
+                    "path": format!("steps.{index}.toolId"),
+                    "message": format!("Expected string, received {}", json_type_name(other)),
+                }));
+                continue;
+            }
+            None => {
+                issues.push(json!({
+                    "path": format!("steps.{index}.toolId"),
+                    "message": "Required",
+                }));
+                continue;
+            }
+        };
+        let settings = match object.get("settings") {
+            None | Some(Value::Null) => json!({}),
+            Some(Value::Object(map)) => Value::Object(map.clone()),
+            Some(other) => {
+                issues.push(json!({
+                    "path": format!("steps.{index}.settings"),
+                    "message": format!("Expected object, received {}", json_type_name(other)),
+                }));
+                continue;
+            }
+        };
+        parsed.push((tool_id, settings));
+    }
+    parsed
+}
+
+/// Les etapes d un pipeline, avec le refus formate comme l amont.
+fn pipeline_steps_checked(definition: &Value) -> Result<Vec<(String, Value)>, ApiError> {
+    let mut issues: Vec<Value> = Vec::new();
+    let parsed = pipeline_steps(definition, &mut issues);
+    if !issues.is_empty() {
+        let mut error = ApiError::bad_request("Invalid pipeline definition");
+        error = error.with_field("details", Value::Array(issues));
+        return Err(error);
     }
     Ok(parsed)
 }
-
-/// Execute une suite d'outils enchaines.
 fn run_pipeline(
     state: &AppState,
     steps: &[(String, Value)],
@@ -192,7 +333,7 @@ pub async fn pipeline_execute(
         }
     }
     let definition = definition.ok_or_else(|| ApiError::bad_request("No pipeline definition provided"))?;
-    let steps = pipeline_steps(&definition)?;
+    let steps = pipeline_steps_checked(&definition)?;
     let file = file.ok_or_else(|| ApiError::bad_request("No file provided"))?;
     let (filename, content_type, data) = run_pipeline(&state, &steps, file)?;
 
@@ -246,7 +387,7 @@ pub async fn pipeline_batch(
         }
     }
     let definition = definition.ok_or_else(|| ApiError::bad_request("No pipeline definition provided"))?;
-    let steps = pipeline_steps(&definition)?;
+    let steps = pipeline_steps_checked(&definition)?;
     if files.is_empty() {
         return Err(ApiError::bad_request("No file provided"));
     }
