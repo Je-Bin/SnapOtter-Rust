@@ -588,6 +588,10 @@ async fn security_gate(
         }
     }
     security::apply_security_headers(&mut response, &request_id, relative.starts_with("/api/docs"));
+    // L amont ne renvoie jamais d en-tete Allow sur une route inconnue.
+    if response.status() == StatusCode::NOT_FOUND {
+        response.headers_mut().remove(header::ALLOW);
+    }
     response
 }
 
