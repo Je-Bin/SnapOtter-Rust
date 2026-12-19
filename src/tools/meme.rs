@@ -140,7 +140,9 @@ impl ToolHandler for MemeGenerator {
                 Some("top-bottom"),
             ),
             Field::text("fontFamily", Some("anton")),
-            Field::number_bounded("fontSize", 8.0, 200.0),
+            // La taille de police est facultative : l amont calcule une
+            // taille adaptee quand elle est absente.
+            Field::number_bounded_optional("fontSize", 8.0, 200.0),
             Field::hex_color("textColor", "#ffffff"),
             Field::hex_color("strokeColor", "#000000"),
             Field::enumeration("textAlign", &["left", "center", "right"], Some("center")),
