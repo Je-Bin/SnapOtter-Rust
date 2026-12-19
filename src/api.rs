@@ -146,36 +146,28 @@ const MULTIPART_ROUTES: [&str; 4] = [
     "/api/v1/files/save-result",
 ];
 
-/// Lit un corps JSON comme l amont : un type de contenu qui n est pas JSON
-/// donne 415, un corps vide 400 Invalid settings, un corps malforme 400
+/// Lit un corps JSON comme l amont.
+///
+/// L amont reconnait deux types de contenu : application/json et text/plain.
+/// Sans type de contenu, le corps est vide et la requete va droit au
+/// schema de l outil (400 Invalid settings) ; avec un type inconnu, la
+/// requete est refusee d abord (415) ; un corps JSON malforme donne 400
 /// Malformed JSON in request body.
 pub(crate) fn parse_json_body(
     headers: &HeaderMap,
     body: &axum::body::Bytes,
 ) -> Result<Value, ApiError> {
-    // L amont refuse un corps dont le type de contenu n est pas connu :
-    // c est un 415. Le type text/plain est accepte, mais son corps arrive
-    // comme une chaine : le schema de l outil le refuse alors en 400.
     let content_type = content_type_of(headers).unwrap_or_default();
+    if content_type.is_empty() {
+        let mut error = ApiError::bad_request("Invalid settings");
+        error.details = Some("Required".to_string());
+        return Err(error);
+    }
     if content_type.starts_with("text/plain") {
+        // Le corps arrive comme une chaine : le schema de l outil refuse.
         let mut error = ApiError::bad_request("Invalid settings");
         error.details = Some("Expected object, received string".to_string());
         return Err(error);
-    }
-    if content_type.is_empty() {
-        // Sans Content-Length, la requete est vide et l amont va
-        // directement au schema de l outil ; avec un Content-Length, le type
-        // inconnu est refuse d abord.
-        if !headers.contains_key(header::CONTENT_LENGTH) {
-            let mut error = ApiError::bad_request("Invalid settings");
-            error.details = Some("Required".to_string());
-            return Err(error);
-        }
-        return Err(ApiError::new(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "UNSUPPORTED_MEDIA_TYPE",
-            "Unsupported Media Type",
-        ));
     }
     if !content_type.starts_with("application/json") && !content_type.contains("+json") {
         return Err(ApiError::new(
@@ -244,32 +236,25 @@ async fn feature_gate(
     }
     let path = request.uri().path();
     if request.method() == axum::http::Method::POST && is_multipart_route(path) {
-        let has_length = request.headers().contains_key(header::CONTENT_LENGTH);
-        match content_type_of(request.headers()) {
-            None if !has_length => {
-                // Requete sans corps : l amont tente de le lire et echoue.
-                let mut error = ApiError::bad_request("Failed to parse multipart request");
-                error.details = Some("the request is not multipart".to_string());
-                return error.into_response();
-            }
-            None => {
-                // Le type de la requete est inconnu : 415.
-                return ApiError::new(
-                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                    "UNSUPPORTED_MEDIA_TYPE",
-                    "Unsupported Media Type",
-                )
-                .into_response();
-            }
-            Some(content_type) if !content_type.starts_with("multipart/form-data") => {
-                // Le type est connu mais ce n est pas un envoi multipart :
-                // l amont echoue en analysant le corps.
-                let mut error = ApiError::bad_request("Failed to parse multipart request");
-                error.details = Some("the request is not multipart".to_string());
-                return error.into_response();
-            }
-            Some(_) => {}
+        // L amont ne reconnait que JSON et text/plain. Sur une route
+        // multipart, un type inconnu est refuse (415) ; un type connu ou
+        // absent laisse l analyse du corps echouer (400).
+        let content_type = content_type_of(request.headers()).unwrap_or_default();
+        let known = content_type.is_empty()
+            || content_type.starts_with("application/json")
+            || content_type.contains("+json")
+            || content_type.starts_with("text/plain");
+        if !known {
+            return ApiError::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "UNSUPPORTED_MEDIA_TYPE",
+                "Unsupported Media Type",
+            )
+            .into_response();
         }
+        let mut error = ApiError::bad_request("Failed to parse multipart request");
+        error.details = Some("the request is not multipart".to_string());
+        return error.into_response();
     }
     let response = next.run(request).await;
     // L amont repond 404 quand la methode ne convient pas ; axum repond 405.
