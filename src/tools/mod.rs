@@ -8,6 +8,7 @@
 
 pub mod csv_ops;
 pub mod data_extra;
+pub mod doc_tools;
 pub mod files_ops;
 pub mod data_ops;
 pub mod image_analysis;
@@ -250,6 +251,16 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils de documents (LibreOffice + pandoc).
+        "word-to-pdf" => Some(Arc::new(doc_tools::WordToPdf)),
+        "excel-to-pdf" => Some(Arc::new(doc_tools::ExcelToPdf)),
+        "powerpoint-to-pdf" => Some(Arc::new(doc_tools::PowerPointToPdf)),
+        "html-to-pdf" => Some(Arc::new(doc_tools::HtmlToPdf)),
+        "convert-document" => Some(Arc::new(doc_tools::ConvertDocument)),
+        "convert-spreadsheet" => Some(Arc::new(doc_tools::ConvertSpreadsheet)),
+        "markdown-to-html" => Some(Arc::new(doc_tools::MarkdownToHtml)),
+        "markdown-to-docx" => Some(Arc::new(doc_tools::MarkdownToDocx)),
+        "markdown-to-pdf" => Some(Arc::new(doc_tools::MarkdownToPdf)),
         // Doublons et favicons.
         "find-duplicates" => Some(Arc::new(image_extra3::FindDuplicates)),
         "favicon" => Some(Arc::new(image_extra3::Favicon)),

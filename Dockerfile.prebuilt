@@ -16,6 +16,9 @@ RUN apt-get update \
         ffmpeg \
         ghostscript \
         imagemagick \
+        libreoffice-writer \
+        libreoffice-calc \
+        libreoffice-impress \
         libimage-exiftool-perl \
         poppler-utils \
         qpdf \
@@ -42,6 +45,18 @@ RUN curl -fsSL -o /tmp/pdfcpu.tar.xz \
     && rm -rf /tmp/pdfcpu_* /tmp/pdfcpu.tar.xz
 
 COPY target/x86_64-unknown-linux-musl/release/snapotter-rs /usr/local/bin/snapotter-rs
+
+# pandoc 3.10, la version de l'amont : le paquet Debian est plus ancien et
+# produit un HTML different.
+ARG PANDOC_VERSION=3.10
+ARG PANDOC_SHA256=e0f8af62d0f267d22baa5bcefe6d5dda3a097ccc60de794b759fe03159923244
+RUN curl -fsSL -o /tmp/pandoc.tar.gz \
+      "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz" \
+    && echo "${PANDOC_SHA256}  /tmp/pandoc.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/pandoc.tar.gz -C /tmp \
+    && install -m 0755 /tmp/pandoc-${PANDOC_VERSION}/bin/pandoc /usr/local/bin/pandoc \
+    && rm -rf /tmp/pandoc-${PANDOC_VERSION} /tmp/pandoc.tar.gz
+
 
 # Le front statique amont (AGPL, voir NOTICE). Son absence n'empeche pas
 # l'API de fonctionner : le serveur sert alors l'API seule.

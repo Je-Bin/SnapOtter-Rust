@@ -220,6 +220,22 @@ d'images en archive ZIP.
 Le canevas de padding est calcule comme en amont : la plus grande
 dimension est respectee et les deux cotes sont rendues paires.
 
+### Outils de documents
+
+Neuf outils de documents sont portes : les conversions bureautiques passent
+par LibreOffice (word-to-pdf, excel-to-pdf, powerpoint-to-pdf,
+html-to-pdf, convert-document, convert-spreadsheet), le Markdown par
+pandoc (markdown-to-html, markdown-to-docx, markdown-to-pdf).
+
+Chaque conversion LibreOffice a son propre profil
+(`-env:UserInstallation=`), comme l'amont : deux conversions simultanees
+ne peuvent pas corrompre un profil partage.
+
+pandoc est installe en version 3.10, celle de l'amont : le paquet Debian
+est plus ancien et produit un HTML different. L'image pese 1,37 Go avec
+LibreOffice et pandoc, contre 817 Mo sans ; la RAM, qui est la raison du
+portage, ne bouge pas.
+
 ### Outils de donnees et de metadonnees
 
 `split-csv` decoupe un CSV en morceaux ZIP (en-tete repete ou non),

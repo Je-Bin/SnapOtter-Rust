@@ -969,6 +969,14 @@ def main():
                   "type": "text/csv"}
     compare_tool("files", "split-csv", {"rowsPerFile": 2, "keepHeader": True}, csv_sample,
                  "files/split-csv")
+    md_sample = {"name": "note1.md", "data": open("/tmp/snaptest/note1.md", "rb").read(),
+                  "type": "text/markdown"}
+    html_sample = {"name": "sample.html", "data": open("/tmp/snaptest/sample.html", "rb").read(),
+                   "type": "text/html"}
+    compare_tool("files", "markdown-to-html", {}, md_sample, "files/markdown-to-html")
+    compare_tool("files", "markdown-to-docx", {}, md_sample, "files/markdown-to-docx")
+    compare_tool("files", "markdown-to-pdf", {}, md_sample, "files/markdown-to-pdf")
+    compare_tool("files", "html-to-pdf", {}, html_sample, "files/html-to-pdf")
     compare_json_tool("/api/v1/tools/files/proportion-calculator",
                       {"a": 2, "b": 3, "c": 4, "mode": "direct"},
                       "files/proportion-calculator")
