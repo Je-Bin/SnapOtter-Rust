@@ -4,8 +4,8 @@ Portage Rust de [SnapOtter](https://github.com/snapotter-hq/SnapOtter), la
 boite a outils de fichiers auto-hebergee (303 outils : images, PDF, video,
 audio, documents, archives), avec IA locale.
 
-**Mesures sur le LXC-Labo, conteneurs lances cote a cote : 602 a 690 Mio de
-RAM et 8,28 Go d'image pour l'amont, 4 a 17 Mio et 776 Mo pour le port Rust.**
+**Mesures sur le LXC-Labo, conteneurs lances cote a cote : 750 a 800 Mio de
+RAM et 8,28 Go d'image pour l'amont, 3 a 9 Mio et 780 Mo pour le port Rust.**
 L'amont fait tourner Node + PostgreSQL 17 + Redis 8 + un sidecar Python ;
 ce port remplace le tout par un binaire Rust : SQLite, file de jobs
 in-process, memes binaires systeme.
@@ -17,17 +17,19 @@ in-process, memes binaires systeme.
 | 0 — Socle | Cargo, axum, SQLite (schema de production), config alignee sur l'amont, scrypt, sessions, roles | **livre** |
 | 1 — Contrat | /api/auth/*, /api/v1/health, /api/v1/tools (catalogue 303 outils), /api/v1/tools/{section}/{outil}, /api/v1/download/*, /api/v1/jobs/* | **livre** |
 | 2 — Moteur d'outils | Cadre d'execution, DSL de validation zod-compatible, sorties multiples, file de jobs in-process | **livre** |
-| 3 — Outils image | resize, convert, crop, rotate, grayscale, compress, adjust-colors (12 reglages), optimize-for-web, border, circle-crop, rounded-crop, pixelate, vignette, duotone, lqip-placeholder | **livre** (13/303) |
+| 3 — Outils image | resize, convert, crop, rotate, grayscale, compress, adjust-colors (12 reglages), optimize-for-web, border, circle-crop, rounded-crop, pixelate, vignette, duotone, lqip-placeholder, color-blindness, replace-color, sharpening, strip-metadata, info, color-palette, histogram, image-pad, optimize-svg, vectorize, text-overlay, watermark-text, split | **livre** (26/303) |
 | 4 — Outils data / fichiers | base64, convert-case, csv-json, yaml-json, merge-csvs, create-zip, extract-zip, merge-text | **livre** (8/303) |
 | 5 — Outils PDF | merge-pdf, split-pdf, rotate-pdf, extract-pages, remove-pages, protect-pdf, unlock-pdf, repair-pdf, linearize-pdf, pdf-to-image, image-to-pdf (qpdf + Ghostscript + apercus) | **livre** (11/303) |
 | 6 — Outils video / audio | convert, resize, rotate, mute, merge, compress, vitesse, decoupe, fondu, silences, normalisation, GIF, sous-titres, forme d'onde, sonnerie, metadonnees | **livre** (26/303) |
 | 7 — Presets de conversion | 112 outils derives des outils de base (jpg-to-png, m4a-to-mp3, mp4-to-gif, compress-image-to-100kb...) | **livre** (112/303) |
-| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets) | **livre** |
-| 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (8,7 Mo), compose de deploiement | **livre** |
-| 10 — Outils restants | filtres et effets image, collages, filigranes, OCR, pdfcpu, LibreOffice, pandoc, sous-titres video | a faire (~140) |
-| 11 — Surface applicative | fichiers, batch, pipelines, partages, planning, admin, MCP, i18n | a faire |
-| 12 — Front | service du build amont (piste A) ou reecriture Rust (piste B) | **cadrage a trancher** |
-| 13 — Publication GitHub | depot public AGPL-3.0 avec attribution | a faire |
+| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **115 cas, 110 OK** | **livre** |
+| 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (12 Mo), compose de deploiement | **livre** |
+| 10 — Packs de fonctions IA | les 18 outils qui exigent un modele non installe repondent 501 FEATURE_NOT_INSTALLED, comme l'amont | **livre** |
+| 11 — Surface applicative | OIDC, config/auth, config/locale, preferences, reglages (politique fermee), comptes, bibliotheque de fichiers, cles d'API | **livre** (partiel) |
+| 12 — Outils restants | collages, OCR, pdfcpu, LibreOffice, pandoc, sous-titres video, texte sur image avance | a faire (~70) |
+| 13 — Surface applicative (suite) | batch, pipelines, partages, planning, admin, MCP, i18n | a faire |
+| 14 — Front | service du build amont (piste A) ou reecriture Rust (piste B) | **cadrage a trancher** |
+| 15 — Publication GitHub | depot public AGPL-3.0 avec attribution | a faire |
 
 ## Demarrage
 

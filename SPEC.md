@@ -156,6 +156,7 @@ points par pouce), comme en amont.
 | crop 32x32, 40 % | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
 | rotate 45 | libvips | crate image | moyen 2,9 (direction et canevas conformes) |
+| lqip-placeholder | libvips | crate image | moyen 6,7 (flou gaussien contre flou box) |
 
 Les differences residuelles viennent du noyau de reechantillonnage : sharp
 (libvips) utilise une transformation affine avec premultiplication, la crate
@@ -165,6 +166,40 @@ filtrage differe, dans les zones a fort contraste.
 
 Un outil dont une dependance native manque n'est pas casse : il repond avec
 une erreur propre (comme le feature bundle de l'amont).
+
+### Les packs de fonctions IA (bundles)
+
+L'amont installe les modeles d'IA a part, par pack telechargeable. Sur
+l'instance en service, **seul le pack OCR est installe** : les outils
+d'IA repondent donc `501 FEATURE_NOT_INSTALLED` avant meme de lire la
+requete, avec le nom du pack et sa taille :
+
+```json
+{"error": "Feature not installed", "code": "FEATURE_NOT_INSTALLED",
+ "feature": "background-removal", "featureName": "Background Removal",
+ "estimatedSize": "4-5 GB", "requestId": "..."}
+```
+
+Le port reproduit ce comportement a l'identique (src/feature_status.rs) :
+meme registre de packs, meme regle du pack principal (un pack optionnel
+n'occupe jamais le slot principal d'un outil), meme liste des packs
+installes. Dix-huit outils sont concernes ; le port en declare un seul
+installe (OCR, que l'image embarque avec tesseract).
+
+Les outils qui fonctionnent **sans** pack IA sont portes pour de vrai :
+`ocr`, `ocr-pdf`, `smart-crop`, `image-enhancement`, `content-aware-resize`.
+
+### Outils image supplementaires portes
+
+`color-blindness` (matrices de daltonisme de l'amont), `replace-color`
+(fusion par tolerance), `sharpening` (adaptatif, masque flou, passe-haut,
+reduction de bruit mediane), `strip-metadata`, `info`, `color-palette`,
+`histogram` (graphique 512x320 et statistiques par canal),
+`image-pad`, `optimize-svg`, `vectorize` (ImageMagick), `text-overlay`,
+`watermark-text` (rendu texte par ImageMagick), `split` (tuiles en ZIP).
+
+Trois outils de l'amont renvoient le fichier **directement**, sans job
+(`split`, `favicon`, `bulk-rename`) : le port les sert de la meme facon.
 
 ## 5. Strategie de verification
 
@@ -201,9 +236,9 @@ d'images, qui change entre les versions de ffmpeg, pas la logique de l'outil.
 
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
-| Image Docker | 8,28 Go | **726 Mo** |
-| Memoire au repos | 602,5 Mio | **9,2 Mio** |
-| Binaire | node + 567 Mo de node_modules + PG + Redis | **8,7 Mo** (statique musl) |
+| Image Docker | 8,28 Go | **780 Mo** |
+| Memoire au repos | 750–800 Mio | **3,3–9,2 Mio** |
+| Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 
 Le binaire est compile en musl (cible x86_64-unknown-linux-musl) et statique :

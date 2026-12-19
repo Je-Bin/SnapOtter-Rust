@@ -420,7 +420,7 @@ fn high_pass(image: &RgbImage, strength: f32) -> RgbImage {
 
 /// Trace un segment avec melange alpha, comme le polyline de l'amont.
 fn draw_line(
-    chart: &mut RgbImage,
+    chart: &mut image::RgbaImage,
     x0: i64,
     y0: i64,
     x1: i64,
@@ -442,6 +442,7 @@ fn draw_line(
             let top = color[c] as f32;
             pixel.0[c] = (base + (top - base) * opacity).round().clamp(0.0, 255.0) as u8;
         }
+        pixel.0[3] = 255;
     }
 }
 
@@ -1150,9 +1151,11 @@ impl ToolHandler for Histogram {
         // Graphique : 512x320, fond sombre, trois courbes semi-transparentes
         // (comme le SVG de l'amont).
         let (chart_width, chart_height) = (512u32, 320u32);
-        let mut chart = image::RgbImage::new(chart_width, chart_height);
+        // Le graphique est rendu en RVBA comme l'amont (son SVG passe par
+        // un rasteriseur qui produit de l'alpha).
+        let mut chart = image::RgbaImage::new(chart_width, chart_height);
         for pixel in chart.pixels_mut() {
-            *pixel = Rgb([0x1a, 0x1a, 0x2e]);
+            *pixel = image::Rgba([0x1a, 0x1a, 0x2e, 255]);
         }
         let scale_x = chart_width as f32 / 255.0;
         let scale_y = if max_bin > 0 {
@@ -1160,7 +1163,7 @@ impl ToolHandler for Histogram {
         } else {
             1.0
         };
-        let draw_series = |bins: &[u32; 256], color: [u8; 3], chart: &mut RgbImage| {
+        let draw_series = |bins: &[u32; 256], color: [u8; 3], chart: &mut image::RgbaImage| {
             let mut previous: Option<(i64, i64)> = None;
             for index in 0..256usize {
                 let x = (index as f32 * scale_x).round() as i64;
@@ -1175,7 +1178,7 @@ impl ToolHandler for Histogram {
         draw_series(&g_bins, [0, 255, 0], &mut chart);
         draw_series(&b_bins, [0, 128, 255], &mut chart);
 
-        let data = super::image_ops2::encode(&DynamicImage::ImageRgb8(chart), image::ImageFormat::Png, None)?;
+        let data = super::image_ops2::encode(&DynamicImage::ImageRgba8(chart), image::ImageFormat::Png, None)?;
         let base = super::image_ops2::base_name_pub(&input.filename);
         file_output_with(
             &format!("{base}_histogram.png"),
