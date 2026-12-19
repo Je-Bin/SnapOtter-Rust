@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
-use crate::api::{session_token, ApiError, AppState};
+use crate::api::{parse_json_body, session_token, ApiError, AppState};
 use crate::auth::{self, AuthUser};
 use crate::permissions;
 use crate::tools::{self, ToolContext, ToolInput};
@@ -24,6 +24,54 @@ const TEMPLATE_DIR: &str = "/usr/local/share/snapotter/meme-templates";
 /// Dossier des polices dans l'image.
 const FONT_DIR: &str = "/usr/share/fonts/truetype/snapotter";
 
+/// Exige un administrateur : les routes d administration ne sont pas
+/// ouvertes aux autres roles, comme en amont.
+fn require_admin(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
+    let user = require_user(state, headers)?;
+    if !permissions::role_has(&user.role, "admin") {
+        return Err(ApiError::forbidden("Insufficient permissions"));
+    }
+    Ok(user)
+}
+/// Une URL doit designer une ressource publique : les adresses internes et
+/// les adresses de metadonnees sont refusees.
+fn url_is_public(url: &str) -> bool {
+    let rest = match url.split_once("://") {
+        Some((scheme, rest)) if scheme == "http" || scheme == "https" => rest,
+        _ => return false,
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.split('@').next_back().unwrap_or("");
+    let host = host.split(':').next().unwrap_or("");
+    let lowered = host.to_lowercase();
+    if lowered == "localhost"
+        || lowered.ends_with(".localhost")
+        || lowered.ends_with(".local")
+        || lowered.ends_with(".internal")
+        || lowered == "metadata.google.internal"
+    {
+        return false;
+    }
+    let private = [
+        "127.",
+        "10.",
+        "192.168.",
+        "169.254.",
+        "172.16.",
+        "172.17.",
+        "172.18.",
+        "172.19.",
+        "172.2",
+        "172.30.",
+        "172.31.",
+        "0.0.0.0",
+        "[::1]",
+        "[fc",
+        "[fd",
+        "[fe80:",
+    ];
+    !private.iter().any(|prefix| lowered.starts_with(prefix))
+}
 /// Exige un utilisateur connecte.
 fn require_user(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
     let token = session_token(headers).ok_or_else(ApiError::unauthorized)?;
@@ -456,13 +504,15 @@ pub async fn config_analytics(State(state): State<AppState>) -> Result<Response,
 }
 
 /// GET /api/v1/audit-log : le journal d'audit (vide en edition simple).
-pub async fn audit_log(State(state): State<AppState>) -> Result<Response, ApiError> {
+pub async fn audit_log(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
     let _ = state;
     Ok((StatusCode::OK, Json(json!({ "entries": [] }))).into_response())
 }
 
 /// GET /api/v1/metrics : quelques compteurs.
-pub async fn metrics(State(state): State<AppState>) -> Result<Response, ApiError> {
+pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
     let _ = state;
     Ok((
         StatusCode::OK,
@@ -475,7 +525,8 @@ pub async fn metrics(State(state): State<AppState>) -> Result<Response, ApiError
 }
 
 /// GET /api/v1/admin/usage : l'usage de l'instance.
-pub async fn admin_usage(State(state): State<AppState>) -> Result<Response, ApiError> {
+pub async fn admin_usage(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
     let _ = state;
     Ok((
         StatusCode::OK,
@@ -485,7 +536,8 @@ pub async fn admin_usage(State(state): State<AppState>) -> Result<Response, ApiE
 }
 
 /// GET /api/v1/admin/version : la version du serveur.
-pub async fn admin_version(State(state): State<AppState>) -> Result<Response, ApiError> {
+pub async fn admin_version(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
     let _ = state;
     Ok((
         StatusCode::OK,
@@ -495,7 +547,8 @@ pub async fn admin_version(State(state): State<AppState>) -> Result<Response, Ap
 }
 
 /// GET /api/v1/admin/log-level : le niveau de journalisation courant.
-pub async fn admin_log_level(State(state): State<AppState>) -> Result<Response, ApiError> {
+pub async fn admin_log_level(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
     let _ = state;
     let level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| "info".to_string());
     Ok((StatusCode::OK, Json(json!({ "level": level }))).into_response())
@@ -518,7 +571,8 @@ pub async fn set_admin_log_level(
 }
 
 /// GET /api/v1/admin/latest-release : la derniere version publiee (hors ligne).
-pub async fn admin_latest_release(State(state): State<AppState>) -> Result<Response, ApiError> {
+pub async fn admin_latest_release(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
     let _ = state;
     Ok((
         StatusCode::OK,
@@ -528,7 +582,8 @@ pub async fn admin_latest_release(State(state): State<AppState>) -> Result<Respo
 }
 
 /// GET /api/v1/admin/backup-status : l'etat des sauvegardes.
-pub async fn admin_backup_status(State(state): State<AppState>) -> Result<Response, ApiError> {
+pub async fn admin_backup_status(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
     let _ = state;
     Ok((
         StatusCode::OK,
@@ -544,29 +599,120 @@ pub async fn feedback(State(state): State<AppState>, Json(body): Json<Value>) ->
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
 
-/// GET /api/v1/fetch-urls : telecharge des URL (liste blanche http/https).
-pub async fn fetch_urls(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Response, ApiError> {
-    let _ = state;
+/// POST /api/v1/fetch-urls : telecharge des URL et les depose dans la
+/// bibliotheque, comme le fait l amont.
+pub async fn fetch_urls(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "files:own") {
+        return Err(ApiError::forbidden("Insufficient permissions"));
+    }
+    let body = parse_json_body(&headers, &body)?;
     let urls = body
         .get("urls")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let mut results = Vec::new();
-    for url in urls {
-        let url = match url.as_str() {
-            Some(url) => url,
-            None => continue,
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| ApiError::bad_request("Required"))?;
+    if urls.is_empty() {
+        return Err(ApiError::bad_request("At least one URL is required"));
+    }
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut results: Vec<Value> = Vec::new();
+    for entry in urls {
+        let url = match entry.as_str() {
+            Some(url) => url.to_string(),
+            None => {
+                results.push(json!({
+                    "success": false,
+                    "error": "Each entry must be a valid URL",
+                }));
+                continue;
+            }
         };
-        if !url.starts_with("http://") && !url.starts_with("https://") {
-            results.push(json!({ "url": url, "error": "Only HTTP and HTTPS URLs are supported" }));
+        if !url_is_public(&url) {
+            results.push(json!({
+                "success": false,
+                "url": url,
+                "error": "URL is not allowed",
+            }));
             continue;
         }
-        results.push(json!({ "url": url, "error": "Fetching URLs is not available in this edition" }));
+        let response = match client.get(&url).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                results.push(json!({
+                    "success": false,
+                    "url": url,
+                    "error": error.to_string(),
+                }));
+                continue;
+            }
+        };
+        if !response.status().is_success() {
+            results.push(json!({
+                "success": false,
+                "url": url,
+                "error": format!("HTTP {}", response.status().as_u16()),
+            }));
+            continue;
+        }
+        let content_type = response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let data = match response.bytes().await {
+            Ok(data) => data.to_vec(),
+            Err(error) => {
+                results.push(json!({
+                    "success": false,
+                    "url": url,
+                    "error": error.to_string(),
+                }));
+                continue;
+            }
+        };
+        let filename = url
+            .split('/')
+            .next_back()
+            .filter(|part| !part.is_empty())
+            .map(|part| part.to_string())
+            .unwrap_or_else(|| "download".to_string());
+        let file = match crate::files::store_file(
+            &state,
+            &user.id,
+            &filename,
+            &data,
+            None,
+            None,
+        ) {
+            Ok(file) => file,
+            Err(error) => {
+                results.push(json!({
+                    "success": false,
+                    "url": url,
+                    "error": error.message,
+                }));
+                continue;
+            }
+        };
+        results.push(json!({
+            "success": true,
+            "url": url,
+            "filename": file.original_name,
+            "contentType": file.mime_type,
+            "size": file.size,
+        }));
     }
     Ok((StatusCode::OK, Json(json!({ "results": results }))).into_response())
 }
-
 /// GET /api/v1/readyz : le service est pret.
 pub async fn readyz() -> Response {
     (StatusCode::OK, Json(json!({ "status": "ok" }))).into_response()
@@ -578,10 +724,7 @@ pub async fn cancel_job(
     headers: HeaderMap,
     Path(job_id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let user = require_user(&state, &headers)?;
-    let _ = user;
-    // Un job qui tourne encore est marque annule ; un job deja fini
-    // reste tel quel.
+    let _user = require_user(&state, &headers)?;
     let _ = crate::jobs::finish_job(
         &state.db,
         &job_id,
@@ -593,7 +736,6 @@ pub async fn cancel_job(
     );
     Ok((StatusCode::OK, Json(json!({ "jobId": job_id, "status": "canceled" }))).into_response())
 }
-
 /// POST /api/v1/preview : un apercu WebP d'un fichier envoye.
 ///
 /// Les formats que le navigateur ne sait pas afficher (HEIC, TIFF, PSD...)

@@ -146,42 +146,9 @@ const MULTIPART_ROUTES: [&str; 4] = [
     "/api/v1/files/save-result",
 ];
 
-/// Refuse les outils dont le pack de fonctions n'est pas installe, avant
-/// meme de lire la requete, et les envois qui ne sont pas multipart.
-async fn feature_gate(
-    State(state): State<AppState>,
-    request: Request,
-    next: Next,
-) -> Response {
-    if let Some(tool_id) = tool_id_of(request.uri().path()) {
-        if let Some(bundle) = feature_status::bundle_for_tool(&tool_id) {
-            if !feature_status::bundle_is_installed(bundle.id) {
-                return feature_status::not_installed_error(bundle).into_response();
-            }
-        }
-    }
-    let path = request.uri().path();
-    if MULTIPART_ROUTES.contains(&path) {
-        let content_type = request
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("");
-        if !content_type.starts_with("multipart/form-data") {
-            let mut error = ApiError::new(
-                StatusCode::NOT_ACCEPTABLE,
-                "BAD_REQUEST",
-                "the request is not multipart",
-            );
-            error.details = Some("the request is not multipart".to_string());
-            return error.into_response();
-        }
-    }
-    next.run(request).await
-}
-
-/// Lit un corps JSON comme l amont : un type de contenu qui n est pas
-/// JSON donne 415, un corps illisible donne 400.
+/// Lit un corps JSON comme l amont : un type de contenu qui n est pas JSON
+/// donne 415, un corps vide 400 Invalid settings, un corps malforme 400
+/// Malformed JSON in request body.
 pub(crate) fn parse_json_body(
     headers: &HeaderMap,
     body: &axum::body::Bytes,
@@ -189,10 +156,7 @@ pub(crate) fn parse_json_body(
     // L amont refuse un corps dont le type de contenu n est pas connu :
     // c est un 415. Le type text/plain est accepte, mais son corps arrive
     // comme une chaine : le schema de l outil le refuse alors en 400.
-    let content_type = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
+    let content_type = content_type_of(headers).unwrap_or_default();
     if content_type.starts_with("text/plain") {
         let mut error = ApiError::bad_request("Invalid settings");
         error.details = Some("Expected object, received string".to_string());
@@ -212,6 +176,78 @@ pub(crate) fn parse_json_body(
         return Err(error);
     }
     serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Malformed JSON in request body"))
+}
+
+/// Les routes qui recoivent un envoi multipart.
+fn is_multipart_route(path: &str) -> bool {
+    // Parmi les outils, trois routes recoivent un corps JSON.
+    const JSON_TOOLS: [&str; 3] = ["qr-generate", "barcode-generate", "html-to-image"];
+    if let Some(rest) = path.strip_prefix("/api/v1/tools/") {
+        let segments: Vec<&str> = rest.split('/').filter(|part| !part.is_empty()).collect();
+        if segments.len() >= 2 && JSON_TOOLS.contains(&segments[1]) {
+            return false;
+        }
+        return true;
+    }
+    matches!(
+        path,
+        "/api/v1/pipeline/execute"
+            | "/api/v1/pipeline/batch"
+            | "/api/v1/files/upload"
+            | "/api/v1/files/save-result"
+            | "/api/v1/preview"
+    )
+}
+
+/// Le type de contenu d une requete, quand il est present.
+fn content_type_of(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_string())
+}
+/// Refuse les outils dont le pack de fonctions n est pas installe, avant
+/// meme de lire la requete, et les envois qui ne sont pas multipart.
+async fn feature_gate(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Some(tool_id) = tool_id_of(request.uri().path()) {
+        if let Some(bundle) = feature_status::bundle_for_tool(&tool_id) {
+            if !feature_status::bundle_is_installed(bundle.id) {
+                return feature_status::not_installed_error(bundle).into_response();
+            }
+        }
+    }
+    let path = request.uri().path();
+    if request.method() == axum::http::Method::POST && is_multipart_route(path) {
+        match content_type_of(request.headers()) {
+            None => {
+                // L amont ne reconnait pas le type de la requete : 415.
+                return ApiError::new(
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    "UNSUPPORTED_MEDIA_TYPE",
+                    "Unsupported Media Type",
+                )
+                .into_response();
+            }
+            Some(content_type) if !content_type.starts_with("multipart/form-data") => {
+                // Le type est connu mais ce n est pas un envoi multipart :
+                // l amont echoue en analysant le corps.
+                let mut error = ApiError::bad_request("Failed to parse multipart request");
+                error.details = Some("the request is not multipart/form-data".to_string());
+                return error.into_response();
+            }
+            Some(_) => {}
+        }
+    }
+    let response = next.run(request).await;
+    // L amont repond 404 quand la methode ne convient pas ; axum repond 405.
+    if response.status() == StatusCode::METHOD_NOT_ALLOWED {
+        return ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "Not found").into_response();
+    }
+    response
 }
 
 /// Construit le routeur.

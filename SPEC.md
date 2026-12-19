@@ -490,17 +490,25 @@ la rotation et le flou.
 
 | Outil | Amont | Image du port |
 |---|---|---|
-| ffmpeg | 8.1.2 (build statique) | 7.1.6 (Debian trixie) |
-| qpdf | 11.x/12.x | 11.9 (Debian trixie) |
-| Ghostscript | 10.x | 10.x |
+| Base | Debian 13 (trixie) | Debian 13 (trixie) |
+| ffmpeg | 8.1.2 | **8.1.4** (binaire statique) |
+| qpdf | 12.x | 12.2.0 (Debian trixie) |
+| Ghostscript | 10.x | 10.05.1 |
+| ImageMagick | 7.1.x | 7.1.1-43 |
+| Tesseract | 5.x | 5.5.0 |
+| pandoc | 3.10 | 3.10 (binaire officiel) |
+| libvips (via sharp) | 8.18.7 | **8.16.1** (Debian trixie) |
+| pdfcpu | v0.13.0 | v0.13.0 |
+| caire | v1.5.0 | v1.6.1 |
 
-Debian bookworm ne propose que ffmpeg 5.1, trop ancien pour les filtres
-que l'amont utilise (loudnorm suivi d'un aresample echoue en 5.1). L'image
-part donc de debian:trixie-slim, qui fournit ffmpeg 7.1.
+Le paquet Debian fournit ffmpeg 7.1 ; l image embarque donc le binaire
+statique 8.1, de la meme serie que le conteneur amont. Sans cela, la duree
+d une video differeait de 0,1 s apres un changement de vitesse.
 
-Consequence connue : sur video-speed, la duree de la sortie differe de 0,1 s
-(24 images chez l'amont, 25 chez le port). C'est la politique de duplication
-d'images, qui change entre les versions de ffmpeg, pas la logique de l'outil.
+Le port de libvips, lui, reste en 8.16.1 alors que sharp embarque 8.18.7.
+C est la cause des ecarts de rendu encore presents sur le
+redimensionnement, la rotation et le flou : le noyau de
+rechantillonnage a change entre les deux versions.
 
 ## 7. Mesures
 

@@ -41,7 +41,7 @@ l outil demande.
 | 12 — Outils restants | compose, collage, meme-generator, gif-tools, smart-crop, content-aware-resize, image-enhancement, beautify, qr-generate, barcode-generate, barcode-read, html-to-image, json-xml, xml-to-csv, csv-excel, chart-maker, redact-pdf, sign-pdf, pdf-to-word, convert-font | **livre** (286/303 repondent ; les 17 autres exigent un pack IA absent et repondent 501, comme l amont) |
 | 13 — Surface applicative (suite) | modeles de memes, pipelines (outils, liste, enregistrement, execution, lot), roles, equipes, audit, metriques, administration, avis, captures d URL, documentation de l API (OpenAPI, llms.txt), metadonnees et archive de la bibliotheque | **livre** (l instance en service ne sert ni partages, ni planning, ni MCP) |
 | 14 — Front | le build statique amont est servi en repli SPA (piste A) | **livre** |
-| 15 — Publication GitHub | depot public AGPL-3.0 avec attribution | a faire |
+| 15 — Publication GitHub | depot public AGPL-3.0 avec attribution | **livre** (github.com/Je-Bin/SnapOtter-Rust) |
 
 ## Demarrage
 

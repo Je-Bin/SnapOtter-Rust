@@ -66,13 +66,13 @@ fn serialize_file(
 }
 
 /// Un fichier de la bibliotheque, tel que stocke.
-struct LibraryFile {
+pub(crate) struct LibraryFile {
     id: String,
     user_id: String,
-    original_name: String,
+    pub original_name: String,
     stored_name: String,
-    mime_type: String,
-    size: i64,
+    pub mime_type: String,
+    pub size: i64,
     width: Option<i64>,
     height: Option<i64>,
     version: i64,
@@ -130,7 +130,7 @@ fn load_file(state: &AppState, id: &str) -> Result<Option<LibraryFile>, ApiError
 }
 
 /// Ecrit un fichier dans le stockage et l'inscrit en base.
-fn store_file(
+pub(crate) fn store_file(
     state: &AppState,
     user_id: &str,
     original_name: &str,
@@ -406,7 +406,8 @@ pub async fn download_files(
         })
         .unwrap_or_default();
     if ids.is_empty() {
-        return Err(ApiError::bad_request("ids must contain at least one item"));
+        // Le schema amont exige une liste d identifiants.
+        return Err(ApiError::bad_request("Required"));
     }
     // Un identifiant manquant ou etranger fait echouer toute la demande :
     // une archive qui omettrait un fichier serait pire qu'une erreur.
@@ -614,7 +615,8 @@ pub async fn delete_files(
         })
         .unwrap_or_default();
     if ids.is_empty() {
-        return Err(ApiError::bad_request("ids must contain at least one item"));
+        // Le schema amont exige une liste d identifiants.
+        return Err(ApiError::bad_request("Required"));
     }
     let can_delete_all = permissions::role_has(&user.role, "files:all");
     let mut deleted = 0i64;
