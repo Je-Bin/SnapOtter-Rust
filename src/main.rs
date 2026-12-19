@@ -9,6 +9,7 @@ mod app_surface;
 mod auth;
 mod config;
 mod db;
+mod errors;
 mod feature_status;
 mod jobs;
 mod oidc;

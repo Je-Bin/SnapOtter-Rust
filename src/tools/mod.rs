@@ -18,6 +18,8 @@ pub mod image_ops3;
 pub mod media_ops;
 pub mod media_ops2;
 pub mod media_ops3;
+pub mod pdf_engine;
+pub mod pdf_extra;
 pub mod pdf_ops;
 pub mod presets;
 pub mod preview;
@@ -230,6 +232,17 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils PDF supplementaires (pdfcpu + Ghostscript).
+        "crop-pdf" => Some(Arc::new(pdf_extra::CropPdf)),
+        "resize-pdf-pages" => Some(Arc::new(pdf_extra::ResizePdfPages)),
+        "nup-pdf" => Some(Arc::new(pdf_extra::NupPdf)),
+        "booklet-pdf" => Some(Arc::new(pdf_extra::BookletPdf)),
+        "watermark-pdf" => Some(Arc::new(pdf_extra::WatermarkPdf)),
+        "pdf-page-numbers" => Some(Arc::new(pdf_extra::PdfPageNumbers)),
+        "flatten-pdf" => Some(Arc::new(pdf_extra::FlattenPdf)),
+        "grayscale-pdf" => Some(Arc::new(pdf_extra::GrayscalePdf)),
+        "pdfa-convert" => Some(Arc::new(pdf_extra::PdfaConvert)),
+        "compress-pdf" => Some(Arc::new(pdf_extra::CompressPdf)),
         // Outils image supplementaires.
         "color-blindness" => Some(Arc::new(image_extra::ColorBlindness)),
         "replace-color" => Some(Arc::new(image_extra::ReplaceColor)),

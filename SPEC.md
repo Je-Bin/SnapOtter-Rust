@@ -189,6 +189,32 @@ installe (OCR, que l'image embarque avec tesseract).
 Les outils qui fonctionnent **sans** pack IA sont portes pour de vrai :
 `ocr`, `ocr-pdf`, `smart-crop`, `image-enhancement`, `content-aware-resize`.
 
+### Outils PDF supplementaires portes
+
+Dix outils PDF sont portes, avec les memes commandes que l'amont :
+
+- **pdfcpu** (binaire Go, v0.13.0, tel que l'amont) pour le rognage
+  (`crop`, avec les modes uniforme / par cotes / par region, et la meme
+  rotation de page), le redimensionnement (`resize`), l'imposition
+  (`nup`, `booklet`) et le tampon texte (`stamp add`, qui porte aussi la
+  numerotation `Page %p of %P`) ;
+- **Ghostscript** pour la compression reglee (DPI et facteur JPEG sur un
+  axe de qualite unique, avec recherche dichotomique pour la taille
+  cible), les niveaux de gris et la conversion PDF/A-2b ;
+- **qpdf / Ghostscript** pour l'aplatissement.
+
+L'image embarque pdfcpu, avec verification de la somme SHA-256 de
+l'archive officielle.
+
+### Les erreurs de traitement
+
+L'amont repond `422 UNPROCESSABLE_ENTITY` avec `{ error: "Processing
+failed", details }` a toute erreur de traitement d'un outil, et non 500.
+Le detail est le message du moteur, nettoye de ses chemins internes et
+des sequences de terminal ; les traces brutes d'outils (ffmpeg, traceback
+Python) sont remplacees par une phrase generique. Le port applique la
+meme regle (`src/errors.rs`).
+
 ### Outils image supplementaires portes
 
 `color-blindness` (matrices de daltonisme de l'amont), `replace-color`

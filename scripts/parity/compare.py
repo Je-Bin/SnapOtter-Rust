@@ -620,6 +620,29 @@ def main():
     compare_tool("pdf", "extract-pages", {"range": "99-100"}, pdf_sample,
                  "pdf/extract-pages hors bornes")
 
+    # Outils PDF supplementaires (pdfcpu + Ghostscript).
+    # pdfcpu refuse le PDF de test de document.pdf (dictionnaire de police
+    # incomplet) : un PDF valide sert pour ces cas.
+    valid_sample = {"name": "valid.pdf", "data": open("/tmp/snaptest/valid.pdf", "rb").read(),
+                    "type": "application/pdf"}
+    compare_tool("pdf", "crop-pdf", {"mode": "uniform", "margin": 20}, valid_sample,
+                 "pdf/crop-pdf")
+    compare_tool("pdf", "resize-pdf-pages", {"pageSize": "a4"}, valid_sample,
+                 "pdf/resize-pdf-pages")
+    compare_tool("pdf", "nup-pdf", {"perSheet": 2}, valid_sample, "pdf/nup-pdf")
+    compare_tool("pdf", "booklet-pdf", {"perSheet": 2}, valid_sample, "pdf/booklet-pdf")
+    compare_tool("pdf", "watermark-pdf", {"text": "CONFIDENTIEL", "position": "c"},
+                 valid_sample, "pdf/watermark-pdf")
+    compare_tool("pdf", "pdf-page-numbers", {"position": "bc"}, valid_sample,
+                 "pdf/pdf-page-numbers")
+    compare_tool("pdf", "crop-pdf", {"mode": "uniform", "margin": 20}, pdf_sample,
+                 "pdf/crop-pdf (pdf invalide)")
+    compare_tool("pdf", "flatten-pdf", {}, pdf_sample, "pdf/flatten-pdf")
+    compare_tool("pdf", "grayscale-pdf", {}, pdf_sample, "pdf/grayscale-pdf")
+    compare_tool("pdf", "pdfa-convert", {}, pdf_sample, "pdf/pdfa-convert")
+    compare_tool("pdf", "compress-pdf", {"mode": "quality", "quality": 60}, pdf_sample,
+                 "pdf/compress-pdf")
+
     # Outils video et audio (ffmpeg).
     video_path = os.environ.get("SNAP_SAMPLE_VIDEO", "/tmp/snaptest/sample.mp4")
     audio_path = os.environ.get("SNAP_SAMPLE_AUDIO", "/tmp/snaptest/sample.wav")

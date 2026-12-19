@@ -578,7 +578,17 @@ async fn run_tool(
                 "FEATURE_UNAVAILABLE",
                 err.message,
             ),
-            tools::ToolErrorKind::Failed => ApiError::internal(err.message),
+            tools::ToolErrorKind::Failed => {
+                // L'amont repond 422 "Processing failed" a toute erreur de
+                // traitement, avec la cause dans les details.
+                let mut error = ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "UNPROCESSABLE_ENTITY",
+                    "Processing failed",
+                );
+                error.details = Some(crate::errors::friendly_error(&err.message));
+                error
+            }
             tools::ToolErrorKind::Unprocessable => {
                 let mut error = ApiError::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
