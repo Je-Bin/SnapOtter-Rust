@@ -119,6 +119,20 @@ fn analyze(image: &DynamicImage) -> Analysis {
     }
 }
 
+/// L'analyse d'une image, sous forme JSON (route d'analyse).
+pub fn analyze_json(image: &DynamicImage) -> Value {
+    let analysis = analyze(image);
+    json!({
+        "exposure": analysis.exposure,
+        "contrast": analysis.contrast,
+        "whiteBalance": analysis.white_balance,
+        "saturation": analysis.saturation,
+        "sharpness": analysis.sharpness,
+        "noise": analysis.noise,
+        "backlit": analysis.backlit,
+    })
+}
+
 /// Outil image-enhancement : corrige lumiere, contraste, couleurs, nettete.
 pub struct ImageEnhancement;
 

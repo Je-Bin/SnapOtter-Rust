@@ -6,10 +6,11 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Multipart, Path, State};
+use axum::extract::{Multipart, Path, Request, State};
+use axum::middleware::Next;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -76,6 +77,10 @@ impl ApiError {
     pub fn forbidden(message: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", message)
     }
+    /// Fonction non implementee dans cette edition (501).
+    pub fn not_implemented(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_IMPLEMENTED, "NOT_IMPLEMENTED", message)
+    }
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", message)
     }
@@ -125,6 +130,61 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Extrait l'identifiant d'un outil du chemin d'une requete.
+fn tool_id_of(path: &str) -> Option<String> {
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let index = segments.iter().position(|segment| *segment == "tools")?;
+    segments.get(index + 2).map(|value| value.to_string())
+}
+
+/// Routes qui n'acceptent qu'un envoi multipart : l'amont repond 406
+/// quand le type de contenu n'est pas multipart.
+const MULTIPART_ROUTES: [&str; 4] = [
+    "/api/v1/upload",
+    "/api/v1/preview",
+    "/api/v1/files/upload",
+    "/api/v1/files/save-result",
+];
+
+/// Refuse les outils dont le pack de fonctions n'est pas installe, avant
+/// meme de lire la requete, et les envois qui ne sont pas multipart.
+async fn feature_gate(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Some(tool_id) = tool_id_of(request.uri().path()) {
+        if let Some(bundle) = feature_status::bundle_for_tool(&tool_id) {
+            if !feature_status::bundle_is_installed(bundle.id) {
+                return feature_status::not_installed_error(bundle).into_response();
+            }
+        }
+    }
+    let path = request.uri().path();
+    if MULTIPART_ROUTES.contains(&path) {
+        let content_type = request
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if !content_type.starts_with("multipart/form-data") {
+            let mut error = ApiError::new(
+                StatusCode::NOT_ACCEPTABLE,
+                "BAD_REQUEST",
+                "the request is not multipart",
+            );
+            error.details = Some("the request is not multipart".to_string());
+            return error.into_response();
+        }
+    }
+    next.run(request).await
+}
+
+/// Lit un corps JSON sans exiger l en-tete de type de contenu : l amont
+/// accepte un corps sans content-type et repond 400 quand il est illisible.
+pub(crate) fn parse_json_body(body: &axum::body::Bytes) -> Result<Value, ApiError> {
+    serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Invalid request body"))
+}
 /// Construit le routeur.
 pub fn router(state: AppState) -> Router {
     let base = state.cfg.base_path.clone();
@@ -162,6 +222,43 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/tools/image/barcode-generate"), post(json_barcode_generate))
         .route(&format!("{base}/api/v1/tools/image/html-to-image"), post(json_html_to_image))
         .route(&format!("{base}/api/v1/tools/{{section}}/{{tool_id}}"), post(run_tool))
+        // Sous-routes d outils : inspection, analyse, apercu et lot.
+        .route(
+            &format!("{base}/api/v1/tools/image/gif-tools/info"),
+            post(crate::tools::subroutes::gif_tools_info),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/image/edit-metadata/inspect"),
+            post(crate::tools::subroutes::image_metadata_inspect),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/image/strip-metadata/inspect"),
+            post(crate::tools::subroutes::strip_metadata_inspect),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/image/image-enhancement/analyze"),
+            post(crate::tools::subroutes::enhancement_analysis),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/pdf/pdf-to-image/info"),
+            post(crate::tools::subroutes::pdf_to_image_info),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/pdf/pdf-to-image/preview"),
+            post(crate::tools::subroutes::pdf_to_image_preview),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/{{section}}/{{tool_id}}/batch"),
+            post(crate::tools::subroutes::tool_batch),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/image/optimize-for-web/preview"),
+            post(crate::tools::subroutes::optimize_for_web_preview),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/image/svg-to-raster/batch"),
+            post(crate::tools::subroutes::svg_to_raster_batch),
+        )
         .route(&format!("{base}/api/v1/download/{{job_id}}/{{filename}}"), get(download))
         .route(&format!("{base}/api/v1/jobs/{{job_id}}"), get(job_status))
         // Surface applicative : preferences, reglages, fichiers, cles d'API.
@@ -182,8 +279,35 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/pipeline/tools"), get(crate::app_surface2::pipeline_tools))
         .route(&format!("{base}/api/v1/pipeline/execute"), post(crate::app_surface2::pipeline_execute))
         .route(&format!("{base}/api/v1/pipeline/batch"), post(crate::app_surface2::pipeline_batch))
-        .route(&format!("{base}/api/v1/roles"), get(crate::app_surface2::list_roles))
-        .route(&format!("{base}/api/v1/teams"), get(crate::app_surface2::list_teams))
+        .route(&format!("{base}/api/v1/roles"), get(crate::app_surface3::list_roles_admin))
+        .route(&format!("{base}/api/v1/teams"), get(crate::app_surface3::list_teams_admin))
+        // Documentation de l'API, outils populaires, pipelines enregistres,
+        // administration et edition entreprise.
+        .route(&format!("{base}/api/v1/tools/popular"), get(crate::app_surface3::popular_tools))
+        .route(&format!("{base}/api/v1/openapi.yaml"), get(crate::app_surface3::openapi_spec))
+        .route("/llms.txt", get(crate::app_surface3::llms_txt))
+        .route("/llms-full.txt", get(crate::app_surface3::llms_full_txt))
+        .route(&format!("{base}/api/v1/pipeline/list"), get(crate::app_surface3::pipeline_list))
+        .route(&format!("{base}/api/v1/pipeline/save"), post(crate::app_surface3::pipeline_save))
+        .route(&format!("{base}/api/v1/pipeline/{{id}}"), get(crate::app_surface3::pipeline_item))
+        .route(&format!("{base}/api/v1/pipeline/{{id}}"), delete(crate::app_surface3::pipeline_delete))
+        .route(&format!("{base}/api/v1/settings/{{key}}"), get(crate::app_surface3::setting_item))
+        .route(&format!("{base}/api/v1/admin/health"), get(crate::app_surface3::admin_health))
+        .route(&format!("{base}/api/v1/admin/migrations/pending"), get(crate::app_surface3::admin_migrations))
+        .route(&format!("{base}/api/v1/admin/support-bundle"), get(crate::app_surface3::admin_support_bundle))
+        .route(&format!("{base}/api/v1/admin/upgrade-check"), get(crate::app_surface3::admin_upgrade_check))
+        .route(&format!("{base}/api/v1/admin/features/disk-usage"), get(crate::app_surface3::admin_features_disk_usage))
+        .route(&format!("{base}/api/v1/admin/features/{{bundle_id}}/install"), post(crate::app_surface3::admin_feature_install))
+        .route(&format!("{base}/api/v1/admin/features/{{bundle_id}}/uninstall"), delete(crate::app_surface3::admin_feature_uninstall))
+        .route(&format!("{base}/api/v1/enterprise/webhooks"), get(crate::app_surface3::enterprise_guard))
+        .route(&format!("{base}/api/v1/enterprise/legal-hold"), get(crate::app_surface3::enterprise_guard))
+        .route(&format!("{base}/api/v1/enterprise/ip-allowlist"), get(crate::app_surface3::enterprise_guard))
+        .route(&format!("{base}/api/v1/enterprise/siem/config"), get(crate::app_surface3::enterprise_guard))
+        .route(&format!("{base}/api/v1/scim/v2/Users"), get(crate::app_surface3::scim_guard))
+        .route(&format!("{base}/api/v1/scim/v2/Groups"), get(crate::app_surface3::scim_guard))
+        .route(&format!("{base}/api/v1/scim/v2/ServiceProviderConfig"), get(crate::app_surface3::scim_service_provider))
+        .route(&format!("{base}/api/v1/scim/v2/Schemas"), get(crate::app_surface3::scim_schemas))
+        .route(&format!("{base}/api/v1/scim/v2/ResourceTypes"), get(crate::app_surface3::scim_resource_types))
         .route(&format!("{base}/api/v1/config/analytics"), get(crate::app_surface2::config_analytics))
         .route(&format!("{base}/api/v1/audit-log"), get(crate::app_surface2::audit_log))
         .route(&format!("{base}/api/v1/metrics"), get(crate::app_surface2::metrics))
@@ -212,9 +336,22 @@ pub fn router(state: AppState) -> Router {
             &format!("{base}/api/v1/files/upload"),
             post(crate::files::upload_files),
         )
+        // Route d envoi historique, servie comme /api/v1/files/upload.
+        .route(
+            &format!("{base}/api/v1/upload"),
+            post(crate::files::upload_files),
+        )
         .route(
             &format!("{base}/api/v1/files/save-result"),
             post(crate::files::save_result),
+        )
+        .route(
+            &format!("{base}/api/v1/files/{{id}}"),
+            get(crate::files::get_file),
+        )
+        .route(
+            &format!("{base}/api/v1/files/download"),
+            post(crate::files::download_files),
         )
         .route(
             &format!("{base}/api/v1/files/{{id}}/download"),
@@ -223,6 +360,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             &format!("{base}/api/v1/files/{{id}}/thumbnail"),
             get(crate::files::thumbnail),
+        )
+        .route(
+            &format!("{base}/api/v1/files/{{id}}/preview"),
+            get(crate::files::preview_file),
         )
         .route(
             &format!("{base}/api/v1/files"),
@@ -236,7 +377,7 @@ pub fn router(state: AppState) -> Router {
             &format!("{base}/api/v1/api-keys/{{id}}"),
             axum::routing::delete(app_surface::delete_api_key),
         )
-        .with_state(state);
+        .with_state(state.clone());
 
     // Le front statique est servi en repli : les routes d'API, qui sont
     // enregistrees plus haut, gardent la priorite.
@@ -251,7 +392,10 @@ pub fn router(state: AppState) -> Router {
             web_root.display()
         );
     }
-    router
+    // Un outil qui exige un pack IA absent refuse la requete avant meme de
+    // lire le corps : l'amont repond 501, pas 400. La garde couvre aussi le
+    // repli statique, qui repondrait 404 sur ces routes.
+    router.layer(axum::middleware::from_fn_with_state(state.clone(), feature_gate))
 }
 
 /// Lit le jeton de session : cookie "snapotter-session" ou en-tete Bearer.
@@ -866,8 +1010,9 @@ async fn job_status(
 async fn json_qr_generate(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
+    let body = parse_json_body(&body)?;
     run_json_file_tool(state, headers, "qr-generate", body).await
 }
 
@@ -875,8 +1020,9 @@ async fn json_qr_generate(
 async fn json_barcode_generate(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
+    let body = parse_json_body(&body)?;
     run_json_file_tool(state, headers, "barcode-generate", body).await
 }
 
@@ -884,8 +1030,9 @@ async fn json_barcode_generate(
 async fn json_html_to_image(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
+    let body = parse_json_body(&body)?;
     run_json_file_tool(state, headers, "html-to-image", body).await
 }
 

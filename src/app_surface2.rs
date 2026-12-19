@@ -453,14 +453,66 @@ pub async fn cancel_job(
     Ok((StatusCode::OK, Json(json!({ "jobId": job_id, "status": "canceled" }))).into_response())
 }
 
-/// POST /api/v1/preview : une vignette d'un fichier distant ou d'une URL.
-pub async fn preview(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Response, ApiError> {
-    let _ = state;
-    let url = body.get("url").and_then(|v| v.as_str()).unwrap_or("");
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err(ApiError::bad_request("Invalid URL"));
+/// POST /api/v1/preview : un apercu WebP d'un fichier envoye.
+///
+/// Les formats que le navigateur ne sait pas afficher (HEIC, TIFF, PSD...)
+/// sont convertis en WebP, comme en amont.
+pub async fn preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "tools:use") {
+        return Err(ApiError::forbidden("Missing permission: tools:use"));
     }
-    Err(ApiError::bad_request(
-        "Fetching URLs is not available in this edition",
-    ))
+    let mut data: Option<Vec<u8>> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::bad_request(format!("Failed to parse multipart request: {e}")))?
+    {
+        if field.file_name().is_some() {
+            data = Some(
+                field
+                    .bytes()
+                    .await
+                    .map_err(|e| ApiError::bad_request(e.to_string()))?
+                    .to_vec(),
+            );
+            break;
+        }
+        let _ = field.bytes().await;
+    }
+    let data = data.ok_or_else(|| ApiError::bad_request("No file provided"))?;
+    if data.is_empty() {
+        return Err(ApiError::bad_request("No file provided"));
+    }
+    let image = crate::tools::image_ops2::decode(&data).map_err(|err| {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "UNPROCESSABLE_ENTITY",
+            format!("Failed to decode the file: {}", err.message),
+        )
+    })?;
+    let original_width = image.width();
+    let original_height = image.height();
+    let preview = image
+        .resize(1200, 1200, image::imageops::FilterType::Lanczos3);
+    let mut buffer = Vec::new();
+    image::DynamicImage::ImageRgba8(preview.to_rgba8())
+        .write_to(&mut std::io::Cursor::new(&mut buffer), image::ImageFormat::WebP)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut response = buffer.into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("image/webp"),
+    );
+    if let Ok(value) = header::HeaderValue::from_str(&original_width.to_string()) {
+        response.headers_mut().insert("x-original-width", value);
+    }
+    if let Ok(value) = header::HeaderValue::from_str(&original_height.to_string()) {
+        response.headers_mut().insert("x-original-height", value);
+    }
+    Ok(response)
 }

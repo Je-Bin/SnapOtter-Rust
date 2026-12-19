@@ -6,6 +6,7 @@
 
 mod api;
 mod app_surface2;
+mod app_surface3;
 mod app_surface;
 mod auth;
 mod config;

@@ -32,14 +32,14 @@ l outil demande.
 | 6 — Outils video / audio | convert, resize, rotate, mute, merge, compress, vitesse, decoupe, fondu, silences, normalisation, GIF, sous-titres, forme d'onde, sonnerie, metadonnees | **livre** (26/303) |
 | 6 bis — Outils video / audio (ffmpeg) | crop-video, change-fps, reverse-video, video-loudnorm, aspect-pad, blur-pad, audio-channels, pitch-shift, replace-audio, video-to-frames, watermark-video, video-to-webp, video-to-avif, noise-reduction, split-audio, images-to-video, gif-webp, convert-subtitles, embed-subtitles, burn-subtitles | **livre** (20/303) |
 | 7 — Presets de conversion | 112 outils derives des outils de base (jpg-to-png, m4a-to-mp3, mp4-to-gif, compress-image-to-100kb...) | **livre** (112/303) |
-| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **194 cas** | **livre** |
+| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **208 cas** | **livre** |
 | 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (12 Mo), compose de deploiement, pdfcpu embarque | **livre** |
 | 9 bis — Front | le build statique amont est servi en repli (repli SPA, meme balise base) ; l'API seule reste servie s'il est absent | **livre** |
 | 10 — Packs de fonctions IA | les 18 outils qui exigent un modele non installe repondent 501 FEATURE_NOT_INSTALLED, comme l'amont | **livre** |
 | 11 — Surface applicative | OIDC, session, config/auth, config/locale, preferences, reglages (politique fermee), comptes, packs IA, cles d'API | **livre** (partiel) |
 | 11 bis — Bibliotheque de fichiers | envoi, resultat enregistre, telechargement, vignette, suppression par lot | **livre** |
 | 12 — Outils restants | compose, collage, meme-generator, gif-tools, smart-crop, content-aware-resize, image-enhancement, beautify, qr-generate, barcode-generate, barcode-read, html-to-image, json-xml, xml-to-csv, csv-excel, chart-maker, redact-pdf, sign-pdf, pdf-to-word, convert-font | **livre** (286/303 repondent ; les 17 autres exigent un pack IA absent et repondent 501, comme l amont) |
-| 13 — Surface applicative (suite) | modeles de memes, pipelines (outils, execution, lot), roles, equipes, audit, metriques, administration, avis, captures d URL | **partiel** (partages, planning, MCP et i18n absents) |
+| 13 — Surface applicative (suite) | modeles de memes, pipelines (outils, liste, enregistrement, execution, lot), roles, equipes, audit, metriques, administration, avis, captures d URL, documentation de l API (OpenAPI, llms.txt), metadonnees et archive de la bibliotheque | **livre** (l instance en service ne sert ni partages, ni planning, ni MCP) |
 | 14 — Front | le build statique amont est servi en repli SPA (piste A) | **livre** |
 | 15 — Publication GitHub | depot public AGPL-3.0 avec attribution | a faire |
 

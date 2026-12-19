@@ -268,8 +268,9 @@ def ensure_user(base, token, username, password, role="user"):
 def compare_json_tool(path, body, label):
     """Compare un outil dont le contrat est JSON (corps JSON, reponse JSON)."""
     results = {}
+    rust_token = os.environ.get("SNAP_RUST_USER_TOKEN") or os.environ.get("SNAP_RUST_TOKEN")
     for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
-                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+                              ("rust", RUST, rust_token)):
         request = urllib.request.Request(
             base + path,
             data=json.dumps(body).encode(),
@@ -287,6 +288,10 @@ def compare_json_tool(path, body, label):
                 results[name] = {"status": err.code, "corps": {}}
         except Exception as err:
             results[name] = {"status": 0, "corps": {"_error": str(err)}}
+    # Le requestId est une trace par requete : il ne peut pas etre identique.
+    for body in (results["amont"]["corps"], results["rust"]["corps"]):
+        if isinstance(body, dict):
+            body.pop("requestId", None)
     identique = results["amont"] == results["rust"]
     verdict = "OK" if identique else "ECART"
     print("[%s] %-28s %s" % (verdict, label,
@@ -455,11 +460,12 @@ def compare_features():
     return verdict
 
 
-def compare_get(path, label, compare_values=True, ignore_paths=()):
+def compare_get(path, label, compare_values=True, ignore_paths=(), sort_list=None):
     """Compare une route GET entre l'amont et le port Rust."""
     results = {}
+    rust_token = os.environ.get("SNAP_RUST_USER_TOKEN") or os.environ.get("SNAP_RUST_TOKEN")
     for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
-                              ("rust", RUST, os.environ.get("SNAP_RUST_TOKEN"))):
+                              ("rust", RUST, rust_token)):
         request = urllib.request.Request(
             base + path,
             headers={"Authorization": "Bearer " + token},
@@ -487,7 +493,12 @@ def compare_get(path, label, compare_values=True, ignore_paths=()):
                     break
             if isinstance(target, dict) and parts[-1] in target:
                 del target[parts[-1]]
-    if compare_values:
+    if sort_list:
+        for body in (results["amont"]["corps"], results["rust"]["corps"]):
+            if isinstance(body, dict) and isinstance(body.get(sort_list), list):
+                body[sort_list] = sorted(body[sort_list])
+        identique = results["amont"] == results["rust"]
+    elif compare_values:
         identique = results["amont"] == results["rust"]
     else:
         # Comparaison des cles seulement (le contenu depend de l'instance).
@@ -498,6 +509,36 @@ def compare_get(path, label, compare_values=True, ignore_paths=()):
                              json.dumps(results, ensure_ascii=False)[:220]))
     return verdict
 
+
+
+
+def compare_text(path, label):
+    """Compare une route qui rend du texte brut (documentation)."""
+    bodies = {}
+    statuses = {}
+    rust_token = os.environ.get("SNAP_RUST_USER_TOKEN") or os.environ.get("SNAP_RUST_TOKEN")
+    for name, base, token in (("amont", UPSTREAM, os.environ.get("SNAP_UPSTREAM_TOKEN")),
+                              ("rust", RUST, rust_token)):
+        request = urllib.request.Request(
+            base + path,
+            headers={"Authorization": "Bearer " + token},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                statuses[name] = response.status
+                bodies[name] = response.read()
+        except urllib.error.HTTPError as err:
+            statuses[name] = err.code
+            bodies[name] = err.read()
+        except Exception as err:
+            statuses[name] = 0
+            bodies[name] = str(err).encode()
+    identique = statuses["amont"] == statuses["rust"] and bodies["amont"] == bodies["rust"]
+    verdict = "OK" if identique else "ECART"
+    print("[%s] %-28s amont=%d octets rust=%d octets"
+          % (verdict, label, len(bodies["amont"]), len(bodies["rust"])))
+    return verdict
 
 
 def compare_json_body_tool(path, body, label):
@@ -1101,6 +1142,31 @@ def main():
                            "image/barcode-generate")
     compare_get("/api/v1/meme-templates", "meme-templates")
     compare_get("/api/v1/pipeline/tools", "pipeline/tools")
+    # Fichiers de la bibliotheque : metadonnees et archive de telechargement.
+    compare_get("/api/v1/files/inexistant", "files/{id} absent",
+                ignore_paths=("requestId",))
+    compare_json_tool("/api/v1/files/download", {"ids": ["inexistant"]},
+                      "files/download absent")
+    # Surface applicative : documentation, outils populaires, pipelines,
+    # administration et edition entreprise.
+    # La liste des outils populaires suit l usage : seul l ensemble compte.
+    compare_get("/api/v1/tools/popular", "tools/popular", sort_list="tools")
+    compare_get("/api/v1/pipeline/list", "pipeline/list")
+    compare_get("/api/v1/roles", "roles", ignore_paths=("requestId",))
+    compare_get("/api/v1/teams", "teams", ignore_paths=("requestId",))
+    compare_get("/api/v1/admin/health", "admin/health", ignore_paths=("requestId",))
+    compare_get("/api/v1/admin/migrations/pending", "admin/migrations",
+                ignore_paths=("requestId",))
+    compare_get("/api/v1/admin/support-bundle", "admin/support-bundle",
+                ignore_paths=("requestId",))
+    compare_get("/api/v1/admin/upgrade-check", "admin/upgrade-check",
+                ignore_paths=("requestId",))
+    compare_get("/api/v1/admin/features/disk-usage", "admin/features/disk-usage",
+                ignore_paths=("requestId",))
+    compare_get("/api/v1/enterprise/webhooks", "enterprise/webhooks",
+                ignore_paths=("requestId",))
+    compare_text("/llms.txt", "llms.txt")
+    compare_text("/api/v1/openapi.yaml", "openapi.yaml")
     # Surface applicative : routes GET comparees entre l'amont et le port.
     compare_get("/api/v1/config/auth", "config/auth")
     compare_session()

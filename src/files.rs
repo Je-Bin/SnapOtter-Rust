@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use image::GenericImageView;
 use serde_json::{json, Value};
 
-use crate::api::{ApiError, AppState};
+use crate::api::{parse_json_body, ApiError, AppState};
 use crate::auth;
 use crate::permissions;
 use crate::util;
@@ -306,6 +306,173 @@ pub async fn save_result(
     Ok((StatusCode::CREATED, axum::Json(json!({ "file": file.to_json() }))).into_response())
 }
 
+// GET /api/v1/files/{id} : les metadonnees d'un fichier et sa chaine de versions.
+pub async fn get_file(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<String>,
+) -> Result<axum::response::Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    let Some(file) = load_file(&state, &id)? else {
+        return Err(ApiError::not_found("File not found"));
+    };
+    if file.user_id != user.id && !permissions::role_has(&user.role, "files:all") {
+        return Err(ApiError::not_found("File not found"));
+    }
+    // La chaine part de la racine : le fichier et toutes ses versions.
+    let mut root = file.id.clone();
+    {
+        let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+        for _ in 0..64 {
+            let parent: Option<String> = conn
+                .query_row(
+                    "SELECT parent_id FROM user_files WHERE id = ?1",
+                    [&root],
+                    |row| row.get(0),
+                )
+                .ok()
+                .flatten();
+            match parent {
+                Some(parent) if !parent.is_empty() => root = parent,
+                _ => break,
+            }
+        }
+    }
+    let mut versions: Vec<Value> = Vec::new();
+    {
+        let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut statement = conn
+            .prepare(
+                "WITH RECURSIVE chain(id, original_name, mime_type, size, width, height, version, \
+                        parent_id, tool_chain, created_at) AS ( \
+                    SELECT id, original_name, mime_type, size, width, height, version, \
+                           parent_id, tool_chain, created_at FROM user_files WHERE id = ?1 \
+                    UNION ALL \
+                    SELECT f.id, f.original_name, f.mime_type, f.size, f.width, f.height, f.version, \
+                           f.parent_id, f.tool_chain, f.created_at \
+                    FROM user_files f INNER JOIN chain c ON f.parent_id = c.id \
+                 ) SELECT id, original_name, mime_type, size, width, height, version, parent_id, \
+                          tool_chain, created_at FROM chain ORDER BY version ASC",
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let rows = statement
+            .query_map([&root], |row| {
+                let tool_chain: Option<String> = row.get(8)?;
+                let chain: Vec<Value> = tool_chain
+                    .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                    .and_then(|value| value.as_array().cloned())
+                    .unwrap_or_default();
+                Ok(json!({
+                    "id": row.get::<_, String>(0)?,
+                    "originalName": row.get::<_, String>(1)?,
+                    "mimeType": row.get::<_, String>(2)?,
+                    "size": row.get::<_, i64>(3)?,
+                    "width": row.get::<_, Option<i64>>(4)?,
+                    "height": row.get::<_, Option<i64>>(5)?,
+                    "version": row.get::<_, i64>(6)?,
+                    "parentId": row.get::<_, Option<String>>(7)?,
+                    "toolChain": chain,
+                    "createdAt": row.get::<_, String>(9)?,
+                }))
+            })
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        for row in rows.flatten() {
+            versions.push(row);
+        }
+    }
+    Ok(axum::Json(json!({
+        "file": file.to_json(),
+        "versions": versions,
+    }))
+    .into_response())
+}
+
+/// POST /api/v1/files/download : telecharge plusieurs fichiers dans une
+/// seule archive (le navigateur n'en garde qu'un sur plusieurs).
+pub async fn download_files(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<axum::response::Response, ApiError> {
+    let body = parse_json_body(&body)?;
+    let user = require_user(&state, &headers)?;
+    let ids: Vec<String> = body
+        .get("ids")
+        .and_then(|value| value.as_array())
+        .map(|list| {
+            list.iter()
+                .filter_map(|value| value.as_str().map(|text| text.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return Err(ApiError::bad_request("ids must contain at least one item"));
+    }
+    // Un identifiant manquant ou etranger fait echouer toute la demande :
+    // une archive qui omettrait un fichier serait pire qu'une erreur.
+    let can_read_all = permissions::role_has(&user.role, "files:all");
+    let mut files = Vec::new();
+    for id in &ids {
+        let Some(file) = load_file(&state, id)? else {
+            return Err(ApiError::not_found("File not found"));
+        };
+        if file.user_id != user.id && !can_read_all {
+            return Err(ApiError::not_found("File not found"));
+        }
+        files.push(file);
+    }
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut used: Vec<String> = Vec::new();
+    for file in &files {
+        let path = state.storage.path_of(&file.stored_name);
+        let data = match std::fs::read(&path) {
+            Ok(data) => data,
+            Err(_) => return Err(ApiError::not_found("File not found in storage")),
+        };
+        // Les noms d'entree sont uniques.
+        let mut name = crate::util::sanitize_filename(&file.original_name);
+        if used.contains(&name) {
+            let stem = name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(name.clone());
+            let extension = name.rsplit_once('.').map(|(_, e)| e.to_string());
+            let mut index = 1;
+            loop {
+                let candidate = match &extension {
+                    Some(extension) => format!("{stem}-{index}.{extension}"),
+                    None => format!("{stem}-{index}"),
+                };
+                if !used.contains(&candidate) {
+                    name = candidate;
+                    break;
+                }
+                index += 1;
+            }
+        }
+        used.push(name.clone());
+        use std::io::Write;
+        archive
+            .start_file(name, options)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        archive
+            .write_all(&data)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    let cursor = archive
+        .finish()
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut response = cursor.into_inner().into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/zip"),
+    );
+    let disposition = "attachment; filename=\"files.zip\"";
+    if let Ok(value) = header::HeaderValue::from_str(disposition) {
+        response.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+    }
+    Ok(response)
+}
+
 /// GET /api/v1/files/{id}/download : rend le contenu d'un fichier.
 pub async fn download_file(
     State(state): State<AppState>,
@@ -378,14 +545,64 @@ pub async fn thumbnail(
     Ok(response)
 }
 
+/// GET /api/v1/files/{id}/preview : un apercu WebP d'un fichier stocke.
+pub async fn preview_file(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<String>,
+) -> Result<axum::response::Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    let Some(file) = load_file(&state, &id)? else {
+        return Err(ApiError::not_found("File not found"));
+    };
+    if file.user_id != user.id && !permissions::role_has(&user.role, "files:all") {
+        return Err(ApiError::not_found("File not found"));
+    }
+    let path = state.storage.path_of(&file.stored_name);
+    let data = match std::fs::read(&path) {
+        Ok(data) => data,
+        Err(_) => return Err(ApiError::not_found("File not found in storage")),
+    };
+    let image = match crate::tools::image_ops2::decode(&data) {
+        Ok(image) => image,
+        Err(_) => {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNPROCESSABLE_ENTITY",
+                "Failed to decode the file",
+            ))
+        }
+    };
+    let original_width = image.width();
+    let original_height = image.height();
+    let preview = image.resize(1200, 1200, image::imageops::FilterType::Lanczos3);
+    let mut buffer = Vec::new();
+    image::DynamicImage::ImageRgba8(preview.to_rgba8())
+        .write_to(&mut std::io::Cursor::new(&mut buffer), image::ImageFormat::WebP)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut response = buffer.into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("image/webp"),
+    );
+    if let Ok(value) = header::HeaderValue::from_str(&original_width.to_string()) {
+        response.headers_mut().insert("x-original-width", value);
+    }
+    if let Ok(value) = header::HeaderValue::from_str(&original_height.to_string()) {
+        response.headers_mut().insert("x-original-height", value);
+    }
+    Ok(response)
+}
+
 /// DELETE /api/v1/files : supprime des fichiers de la bibliotheque.
 ///
 /// L'amont supprime par lot : le corps porte la liste des identifiants.
 pub async fn delete_files(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    axum::Json(body): axum::Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
+    let body = parse_json_body(&body)?;
     let user = require_user(&state, &headers)?;
     let ids: Vec<String> = body
         .get("ids")

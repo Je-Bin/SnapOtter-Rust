@@ -149,8 +149,8 @@ points par pouce), comme en amont.
 
 ### Ecarts connus (mesures par le harnais)
 
-Le harnais compare 194 cas (code HTTP, cles de reponse, fichier produit)
-entre l instance en service et le port : 184 sont identiques, 6 sont
+Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
+entre l instance en service et le port : 198 sont identiques, 6 sont
 proches (difference de rendu) et 4 different par le moteur employe.
 
 | Cas | Amont | Rust | Ecart |
@@ -369,6 +369,65 @@ des codes-barres, Playwright pour les captures d'ecran).
   embarques ; les fonds, marges, ombres, angles arrondis, filigranes et
   presets sociaux le sont.
 
+### Les sous-routes d'outils
+
+Quelques outils de l amont ont une route annexe qui analyse le fichier sans
+le transformer. Le port les sert aussi :
+
+| Route | Amont | Port |
+|---|---|---|
+| `gif-tools/info` | metadonnees de la GIF (pages, delais, boucle, duree) | les memes champs |
+| `edit-metadata/inspect` | metadonnees EXIF du fichier, sans ecriture | idem (exiftool) |
+| `strip-metadata/inspect` | metadonnees qui seraient retirees | idem |
+| `image-enhancement/analyze` | scores d'analyse (exposition, contraste, couleurs) | idem |
+| `pdf-to-image/info` | nombre de pages du PDF | idem |
+| `pdf-to-image/preview` | vignettes JPEG des pages | idem |
+| `{section}/{outil}/batch` | un outil applique a plusieurs fichiers, en ZIP | idem |
+
+Comme l amont, un outil qui exige un pack de fonctions absent refuse la
+requete **avant** d en lire le corps : la reponse est 501
+FEATURE_NOT_INSTALLED, pas une erreur de lecture. Le port applique ce
+controle dans une couche intermediate, avant l'extraction du multipart.
+### Surface applicative : ce que l instance en service sert reellement
+
+La specification OpenAPI de l amont annonce 418 routes, mais l instance en
+service n en sert qu une partie : les routes MFA, SAML, `/api/v1/upload`,
+`/api/v1/preview/generate` et les sous-routes de quelques outils
+(`gif-tools/info`, `edit-metadata/inspect`, ...) repondent 404 sur l instance
+de reference. Le port suit l instance, pas la specification : il sert les
+memes routes, avec les memes codes et les memes formes.
+
+| Domaine | Routes |
+|---|---|
+| Authentification | login, logout, me, session, register, users (+ modification, suppression, reinitialisation), OIDC |
+| Outils | 303 chemins du catalogue, plus les routes JSON (qr-generate, barcode-generate, html-to-image) |
+| Jobs | suivi, progression, annulation, telechargement, apercus |
+| Fichiers | envoi, resultat enregistre, liste, metadonnees et chaine de versions, telechargement unitaire et par lot (ZIP), vignette, suppression par lot |
+| Reglages | preferences, reglages (liste, ecriture), reglage unitaire |
+| Pipelines | outils, liste, enregistrement, lecture, suppression, execution, lot |
+| Documentation | `/api/v1/tools`, `/api/v1/tools/popular`, `/api/v1/openapi.yaml`, `/llms.txt`, `/llms-full.txt` |
+| Administration | metriques, usage, version, niveau de journalisation, packs IA, sante, migrations, bundle de support, mise a jour |
+| Comptes | roles, equipes, cles d API, journal d audit |
+| Modeles de memes | manifeste, images, vignettes, polices |
+| Edition entreprise | routes reservees aux administrateurs, SCIM (jeton SCIM) |
+
+Les packs IA ne sont pas installables (pas de reseau dans l image) : les
+routes d installation renvoient 501 et les outils qui exigent un pack
+repondent 501 FEATURE_NOT_INSTALLED, comme l amont sans pack installe.
+### Deux details de contrat
+
+**La garde des packs IA couvre le repli statique.** Un outil qui exige un
+pack absent doit repondre 501 FEATURE_NOT_INSTALLED meme sur ses routes
+annexes (`passport-photo/analyze`, `remove-background/effects`), qui
+atteignent le repli. La garde est donc appliquee au routeur final, apres
+le repli, et non aux seules routes d outils.
+
+**Les corps JSON sont lus sans exiger `Content-Type`.** L'amont lit un corps
+JSON sans en-tete de type de contenu et repond 400 `Invalid request body`
+quand il est illisible ; le port fait de meme sur les routes a corps JSON
+(generation de QR et de codes-barres, capture d'ecran, pipelines,
+telechargement groupe, suppression par lot, recherche d'URL) au lieu de
+repondre 415.
 ## 5. Strategie de verification
 
 1. **Parite du catalogue** : les 320 entrees du registre Rust doivent

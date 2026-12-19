@@ -1,0 +1,496 @@
+//! Surface applicative : outils populaires, documentation de l'API,
+//! pipelines enregistres, administration et edition entreprise.
+//!
+//! Les fichiers de documentation (specification OpenAPI, llms.txt) sont
+//! ceux de l'amont : le port sert exactement les memes textes.
+
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use crate::api::{parse_json_body, session_token, ApiError, AppState};
+use crate::auth::{self, AuthUser};
+use crate::permissions;
+use crate::util;
+
+/// Outils les plus utilises, comme l'amont.
+const POPULAR_TOOLS: [&str; 12] = [
+    "adjust-colors",
+    "csv-json",
+    "resize",
+    "rotate",
+    "crop",
+    "merge-text",
+    "yaml-json",
+    "split-pdf",
+    "extract-pages",
+    "convert-video",
+    "resize-video",
+    "convert-audio",
+];
+
+/// Specification OpenAPI de l'amont.
+const OPENAPI_YAML: &str = include_str!("../assets/openapi.yaml");
+/// Resume de l'API pour les modeles.
+const LLMS_TXT: &str = include_str!("../assets/llms.txt");
+/// Documentation complete pour les modeles.
+const LLMS_FULL_TXT: &str = include_str!("../assets/llms-full.txt");
+/// Configuration SCIM du fournisseur.
+const SCIM_SERVICE_PROVIDER: &str = include_str!("../assets/scim_service_provider.json");
+/// Schemas SCIM.
+const SCIM_SCHEMAS: &str = include_str!("../assets/scim_schemas.json");
+/// Types de ressources SCIM.
+const SCIM_RESOURCE_TYPES: &str = include_str!("../assets/scim_resource_types.json");
+
+/// Exige un utilisateur connecte.
+fn require_user(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
+    let token = session_token(headers).ok_or_else(ApiError::unauthorized)?;
+    auth::user_for_session(&state.db, &token).ok_or_else(ApiError::unauthorized)
+}
+
+/// L'utilisateur est-il administrateur ?
+fn is_admin(user: &AuthUser) -> bool {
+    permissions::role_level(&user.role) >= 3
+}
+
+/// Exige un administrateur.
+fn require_admin(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
+    let user = require_user(state, headers)?;
+    if !is_admin(&user) {
+        return Err(ApiError::forbidden("Insufficient permissions"));
+    }
+    Ok(user)
+}
+
+/// GET /api/v1/tools/popular : les outils les plus utilises.
+pub async fn popular_tools() -> Response {
+    (StatusCode::OK, Json(json!({ "tools": POPULAR_TOOLS }))).into_response()
+}
+
+/// GET /api/v1/openapi.yaml : la specification de l'API.
+pub async fn openapi_spec() -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/yaml")],
+        OPENAPI_YAML,
+    )
+        .into_response()
+}
+
+/// GET /llms.txt : le resume de l'API.
+pub async fn llms_txt() -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        LLMS_TXT,
+    )
+        .into_response()
+}
+
+/// GET /llms-full.txt : la documentation complete.
+pub async fn llms_full_txt() -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        LLMS_FULL_TXT,
+    )
+        .into_response()
+}
+
+/// Lit les pipelines enregistres de l'utilisateur.
+fn load_pipelines(state: &AppState, user: &AuthUser) -> Vec<Value> {
+    let conn = match state.db.lock() {
+        Ok(conn) => conn,
+        Err(_) => return Vec::new(),
+    };
+    let statement = if is_admin(user) {
+        "SELECT id, name, description, steps, created_at FROM pipelines ORDER BY created_at"
+    } else {
+        "SELECT id, name, description, steps, created_at FROM pipelines \
+         WHERE user_id IS NULL OR user_id = ?1 ORDER BY created_at"
+    };
+    let mapper = |row: &rusqlite::Row| -> rusqlite::Result<Value> {
+        let steps: String = row.get(3)?;
+        let description: Option<String> = row.get(2)?;
+        Ok(json!({
+            "id": row.get::<_, String>(0)?,
+            "name": row.get::<_, String>(1)?,
+            "description": description,
+            "steps": serde_json::from_str::<Value>(&steps).unwrap_or(Value::Null),
+            "createdAt": row.get::<_, String>(4)?,
+        }))
+    };
+    let mut prepared = match conn.prepare(statement) {
+        Ok(prepared) => prepared,
+        Err(_) => return Vec::new(),
+    };
+    let result = if is_admin(user) {
+        prepared.query_map([], mapper)
+    } else {
+        prepared.query_map([user.id.as_str()], mapper)
+    };
+    match result {
+        Ok(iter) => iter.filter_map(|row| row.ok()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// GET /api/v1/pipeline/list : les pipelines enregistres.
+pub async fn pipeline_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "pipelines:own") {
+        return Err(ApiError::forbidden("Insufficient permissions"));
+    }
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "pipelines": load_pipelines(&state, &user) })),
+    )
+        .into_response())
+}
+
+/// POST /api/v1/pipeline/save : enregistre un pipeline.
+pub async fn pipeline_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    let body = parse_json_body(&body)?;
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "pipelines:own") {
+        return Err(ApiError::forbidden("Insufficient permissions"));
+    }
+    let name = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ApiError::bad_request("Invalid pipeline definition"))?
+        .to_string();
+    if name.trim().is_empty() {
+        return Err(ApiError::bad_request("Invalid pipeline definition"));
+    }
+    let description = body
+        .get("description")
+        .and_then(|v| v.as_str())
+        .map(|v| v.to_string());
+    let steps = body
+        .get("steps")
+        .cloned()
+        .unwrap_or(Value::Array(Vec::new()));
+    let step_list = match &steps {
+        Value::Array(items) => items.clone(),
+        _ => return Err(ApiError::bad_request("Invalid pipeline definition")),
+    };
+    // Chaque etape doit designer un outil connu.
+    for (index, step) in step_list.iter().enumerate() {
+        let tool_id = step.get("toolId").and_then(|v| v.as_str()).unwrap_or("");
+        if crate::tools::handler(tool_id).is_none() {
+            return Err(ApiError::bad_request(format!(
+                "Step {} ({}): Tool not found or not available",
+                index + 1,
+                tool_id
+            )));
+        }
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let created_at = util::now_iso();
+    let stored = serde_json::to_string(&steps).unwrap_or_else(|_| "[]".to_string());
+    {
+        let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+        conn.execute(
+            "INSERT INTO pipelines (id, user_id, name, description, steps, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![id, user.id, name, description, stored, created_at],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "id": id,
+            "name": name,
+            "description": description,
+            "steps": steps,
+            "createdAt": created_at,
+        })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/pipeline/{id} : un pipeline enregistre.
+pub async fn pipeline_item(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "pipelines:own") {
+        return Err(ApiError::forbidden("Insufficient permissions"));
+    }
+    match load_pipelines(&state, &user)
+        .into_iter()
+        .find(|pipeline| pipeline["id"] == id)
+    {
+        Some(pipeline) => Ok((StatusCode::OK, Json(pipeline)).into_response()),
+        None => Err(ApiError::not_found("Pipeline not found")),
+    }
+}
+
+/// DELETE /api/v1/pipeline/{id} : supprime un pipeline enregistre.
+pub async fn pipeline_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "pipelines:own") {
+        return Err(ApiError::forbidden("Insufficient permissions"));
+    }
+    let owner: Option<Option<String>> = {
+        let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+        conn.query_row(
+            "SELECT user_id FROM pipelines WHERE id = ?1",
+            [&id],
+            |row| row.get(0),
+        )
+        .ok()
+    };
+    let owner = match owner {
+        Some(owner) => owner,
+        None => return Err(ApiError::not_found("Pipeline not found")),
+    };
+    if let Some(owner) = owner {
+        if owner != user.id && !is_admin(&user) {
+            return Err(ApiError::forbidden(
+                "Not authorized to delete this pipeline",
+            ));
+        }
+    }
+    {
+        let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+        conn.execute("DELETE FROM pipelines WHERE id = ?1", [&id])
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    Ok((StatusCode::OK, Json(json!({ "ok": true }))).into_response())
+}
+
+/// GET /api/v1/admin/health : l'etat de l'instance (administrateur).
+pub async fn admin_health(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "status": "healthy",
+            "version": env!("CARGO_PKG_VERSION"),
+            "database": "ok",
+        })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/admin/migrations/pending : les migrations en attente.
+pub async fn admin_migrations(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    Ok((StatusCode::OK, Json(json!({ "pending": [] }))).into_response())
+}
+
+/// GET /api/v1/admin/support-bundle : un resume pour le support.
+pub async fn admin_support_bundle(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "upstream": "snapotter-hq/SnapOtter 2.4.0",
+            "tools": state.registry.len(),
+            "features": crate::feature_status::installed_bundles(),
+        })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/admin/upgrade-check : la version publiee (hors ligne).
+pub async fn admin_upgrade_check(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "current": env!("CARGO_PKG_VERSION"),
+            "latest": null,
+            "updateAvailable": false,
+        })),
+    )
+        .into_response())
+}
+
+/// GET /api/v1/admin/features/disk-usage : l'occupation des packs.
+pub async fn admin_features_disk_usage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "bundles": [],
+            "installed": crate::feature_status::installed_bundles(),
+        })),
+    )
+        .into_response())
+}
+
+/// POST /api/v1/admin/features/{bundleId}/install : installe un pack IA.
+pub async fn admin_feature_install(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(bundle_id): Path<String>,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    Err(ApiError::not_implemented(format!(
+        "The feature bundle '{bundle_id}' cannot be installed in this edition"
+    )))
+}
+
+/// DELETE /api/v1/admin/features/{bundleId}/uninstall : retire un pack IA.
+pub async fn admin_feature_uninstall(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(bundle_id): Path<String>,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    Err(ApiError::not_implemented(format!(
+        "The feature bundle '{bundle_id}' cannot be uninstalled in this edition"
+    )))
+}
+
+/// GET /api/v1/roles : les roles (administrateur).
+pub async fn list_roles_admin(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    crate::app_surface2::list_roles(State(state)).await
+}
+
+/// GET /api/v1/teams : les equipes (administrateur).
+pub async fn list_teams_admin(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    crate::app_surface2::list_teams(State(state)).await
+}
+
+/// Garde des routes de l'edition entreprise : l'acces est reserve aux
+/// administrateurs, comme en amont.
+pub async fn enterprise_guard(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_admin(&state, &headers)?;
+    Err(ApiError::forbidden(
+        "This feature is not available in this edition",
+    ))
+}
+
+/// GET /api/v1/scim/v2/ServiceProviderConfig : la configuration SCIM,
+/// publique comme en amont.
+pub async fn scim_service_provider() -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/scim+json")],
+        SCIM_SERVICE_PROVIDER,
+    )
+        .into_response()
+}
+
+/// GET /api/v1/scim/v2/Schemas : les schemas SCIM.
+pub async fn scim_schemas() -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/scim+json")],
+        SCIM_SCHEMAS,
+    )
+        .into_response()
+}
+
+/// GET /api/v1/scim/v2/ResourceTypes : les types de ressources SCIM.
+pub async fn scim_resource_types() -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/scim+json")],
+        SCIM_RESOURCE_TYPES,
+    )
+        .into_response()
+}
+
+/// Garde des routes SCIM : l'authentification se fait par jeton SCIM.
+pub async fn scim_guard() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({
+            "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"],
+            "detail": "Invalid token",
+            "status": "401",
+        })),
+    )
+        .into_response()
+}
+
+/// GET /api/v1/settings/{key} : un reglage.
+pub async fn setting_item(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+) -> Result<Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    if !permissions::role_has(&user.role, "settings:read") {
+        return Err(ApiError::forbidden("Forbidden"));
+    }
+    let policy = match crate::settings_policy::policy_for(&key) {
+        Some(policy) => policy,
+        None => {
+            return Err(ApiError::new(
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND",
+                format!("Setting \"{key}\" not found"),
+            ))
+        }
+    };
+    let storage_key = policy
+        .storage_key
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| key.clone());
+    let value: Option<String> = {
+        let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [&storage_key],
+            |row| row.get(0),
+        )
+        .ok()
+    };
+    let parsed = value.map(|raw| {
+        serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw))
+    });
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "key": key, "value": parsed })),
+    )
+        .into_response())
+}

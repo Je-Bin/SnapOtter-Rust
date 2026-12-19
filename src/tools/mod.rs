@@ -46,6 +46,7 @@ pub mod registry;
 pub mod py_docs;
 pub mod schema;
 pub mod smart;
+pub mod subroutes;
 pub mod visual;
 pub mod xml;
 pub mod xlsx;
