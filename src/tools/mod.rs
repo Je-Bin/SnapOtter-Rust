@@ -6,8 +6,10 @@
 //! Le port Rust garde la meme decomposition : chaque outil est un gestionnaire
 //! qui recoit un contexte et rend un resultat.
 
+pub mod image_family;
 pub mod image_ops;
 pub mod registry;
+pub mod schema;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -75,11 +77,29 @@ pub struct ToolError {
     /// Reglage en cause, quand l'erreur porte sur les reglages (champ `path`
     /// de l'amont). Le message remonte alors dans `details`, comme en amont.
     pub path: Option<String>,
+    /// Code d'erreur applicatif (INVALID_SETTINGS, IMAGE_UNDECODABLE, ...),
+    /// comme le porte `ToolInputError` en amont.
+    pub code: Option<String>,
 }
 
 impl ToolError {
     pub fn invalid(message: impl Into<String>) -> Self {
-        Self { kind: ToolErrorKind::InvalidInput, message: message.into(), path: None }
+        Self {
+            kind: ToolErrorKind::InvalidInput,
+            message: message.into(),
+            path: None,
+            code: None,
+        }
+    }
+
+    /// Erreur d'entree portant un code applicatif.
+    pub fn invalid_with_code(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            kind: ToolErrorKind::InvalidInput,
+            message: message.into(),
+            path: None,
+            code: Some(code.to_string()),
+        }
     }
     /// Erreur portant sur un reglage : le message est adresse par son chemin,
     /// comme le fait zod en amont ("width: ...").
@@ -88,13 +108,24 @@ impl ToolError {
             kind: ToolErrorKind::InvalidInput,
             message: message.into(),
             path: Some(path.to_string()),
+            code: None,
         }
     }
     pub fn unsupported(message: impl Into<String>) -> Self {
-        Self { kind: ToolErrorKind::Unsupported, message: message.into(), path: None }
+        Self {
+            kind: ToolErrorKind::Unsupported,
+            message: message.into(),
+            path: None,
+            code: None,
+        }
     }
     pub fn failed(message: impl Into<String>) -> Self {
-        Self { kind: ToolErrorKind::Failed, message: message.into(), path: None }
+        Self {
+            kind: ToolErrorKind::Failed,
+            message: message.into(),
+            path: None,
+            code: None,
+        }
     }
 }
 
@@ -123,6 +154,10 @@ pub fn handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
     match id {
         "resize" => Some(Arc::new(image_ops::Resize)),
         "convert" => Some(Arc::new(image_ops::Convert)),
+        "crop" => Some(Arc::new(image_family::Crop)),
+        "rotate" => Some(Arc::new(image_family::Rotate)),
+        "grayscale" => Some(Arc::new(image_family::Grayscale)),
+        "compress" => Some(Arc::new(image_family::Compress)),
         _ => None,
     }
 }

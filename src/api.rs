@@ -63,6 +63,12 @@ impl ApiError {
     }
     /// Erreur de reglages : l'amont repond { error: "Invalid settings",
     /// details: "<chemin>: <message>" }.
+    /// Remplace le code applicatif renvoye (INVALID_SETTINGS, ...).
+    pub fn with_code(mut self, code: &str) -> Self {
+        self.code = Box::leak(code.to_string().into_boxed_str());
+        self
+    }
+
     pub fn invalid_settings(path: Option<&str>, message: &str) -> Self {
         let details = match path {
             Some(path) => format!("{path}: {message}"),
@@ -435,7 +441,16 @@ async fn run_tool(
         };
         let output = handler.run(&ctx).map_err(|err| match err.kind {
             tools::ToolErrorKind::InvalidInput => {
-                ApiError::invalid_settings(err.path.as_deref(), &err.message)
+                if let Some(path) = err.path.as_deref() {
+                    ApiError::invalid_settings(Some(path), &err.message)
+                } else if let Some(code) = err.code.as_deref() {
+                    // Erreur d'entree applicative : { error, code }, comme
+                    // ToolInputError en amont.
+                    ApiError::new(StatusCode::BAD_REQUEST, "INVALID_SETTINGS", err.message)
+                        .with_code(code)
+                } else {
+                    ApiError::bad_request(err.message)
+                }
             }
             tools::ToolErrorKind::Unsupported => ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,

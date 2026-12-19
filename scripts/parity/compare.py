@@ -257,6 +257,17 @@ def main():
                  "background": "#ff0000"}, sample, "image/resize contain rouge")
     compare_tool("image", "convert", {"format": "jpg"}, sample, "image/convert -> jpg")
     compare_tool("image", "resize", {}, sample, "image/resize sans reglages")
+    compare_tool("image", "crop", {"left": 8, "top": 8, "width": 32, "height": 32}, sample,
+                 "image/crop 32x32")
+    compare_tool("image", "crop", {"left": 10, "top": 10, "width": 40, "height": 40,
+                 "unit": "percent"}, sample, "image/crop 40%")
+    compare_tool("image", "crop", {"left": 0, "top": 0, "width": 200, "height": 200}, sample,
+                 "image/crop hors cadre")
+    compare_tool("image", "rotate", {"angle": 90}, sample, "image/rotate 90")
+    compare_tool("image", "rotate", {"angle": 180, "horizontal": True}, sample,
+                 "image/rotate 180 + miroir")
+    compare_tool("image", "rotate", {"angle": 45}, sample, "image/rotate 45")
+    compare_tool("image", "compress", {"quality": 60}, sample, "image/compress qualite 60")
     return 0
 
 

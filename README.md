@@ -15,7 +15,7 @@ un binaire Rust : SQLite, file de jobs in-process, memes binaires systeme.
 | 0 — Socle | Cargo, axum, SQLite (schema de production), config alignee sur l'amont, scrypt, sessions, roles | **livre** |
 | 1 — Contrat | /api/auth/*, /api/v1/health, /api/v1/tools (catalogue 320 outils), /api/v1/tools/{section}/{outil}, /api/v1/download/*, /api/v1/jobs/* | **livre** |
 | 2 — Moteur d'outils | Cadre d'execution, validation des reglages, format de sortie, progression, file de jobs | **livre** |
-| 3 — Outils image | resize, convert | **en cours** |
+| 3 — Outils image | resize, convert, crop, rotate (angles, miroirs), grayscale, compress + DSL de validation zod-compatible | **en cours** (6/320) |
 | 4 — Outils PDF / video / audio | qpdf, ffmpeg, ImageMagick, tesseract | a faire |
 | 5 — Outils documents / archives / donnees | LibreOffice, pandoc, zip | a faire |
 | 6 — Surface applicative | fichiers, batch, pipelines, partages, planning, admin, MCP, i18n | a faire |

@@ -99,6 +99,22 @@ Trois familles d'implementation :
 3. **Sidecar IA** — les outils d'IA locale appellent le meme service Python
    que l'amont, via HTTP.
 
+### Ecarts connus (mesures par le harnais)
+
+| Cas | Amont | Rust | Ecart pixel |
+|---|---|---|---|
+| resize 32x32 cover | libvips | crate image | moyen 0,125 / max 5 |
+| resize contain | libvips | crate image | moyen 2,3 / max 86 |
+| crop 32x32, 40 % | libvips | crate image | **0,0 / 0** (identique) |
+| rotate 90, 180 + miroir | libvips | crate image | **0,0 / 0** (identique) |
+| rotate 45 | libvips | crate image | moyen 2,9 (direction et canevas conformes) |
+
+Les differences residuelles viennent du noyau de reechantillonnage : sharp
+(libvips) utilise une transformation affine avec premultiplication, la crate
+`image` un filtrage bilineaire. Les geometries (dimensions, recadrage,
+miroirs, sens de rotation, canevas elargi) sont conformes ; seule la finesse du
+filtrage differe, dans les zones a fort contraste.
+
 Un outil dont une dependance native manque n'est pas casse : il repond avec
 une erreur propre (comme le feature bundle de l'amont).
 
