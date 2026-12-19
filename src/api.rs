@@ -237,24 +237,26 @@ async fn feature_gate(
     let path = request.uri().path();
     if request.method() == axum::http::Method::POST && is_multipart_route(path) {
         // L amont ne reconnait que JSON et text/plain. Sur une route
-        // multipart, un type inconnu est refuse (415) ; un type connu ou
-        // absent laisse l analyse du corps echouer (400).
+        // multipart, un type inconnu est refuse (415) ; un type connu mais
+        // non multipart laisse l analyse du corps echouer (400).
         let content_type = content_type_of(request.headers()).unwrap_or_default();
-        let known = content_type.is_empty()
-            || content_type.starts_with("application/json")
-            || content_type.contains("+json")
-            || content_type.starts_with("text/plain");
-        if !known {
-            return ApiError::new(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "UNSUPPORTED_MEDIA_TYPE",
-                "Unsupported Media Type",
-            )
-            .into_response();
+        if !content_type.starts_with("multipart/form-data") {
+            let known = content_type.is_empty()
+                || content_type.starts_with("application/json")
+                || content_type.contains("+json")
+                || content_type.starts_with("text/plain");
+            if !known {
+                return ApiError::new(
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    "UNSUPPORTED_MEDIA_TYPE",
+                    "Unsupported Media Type",
+                )
+                .into_response();
+            }
+            let mut error = ApiError::bad_request("Failed to parse multipart request");
+            error.details = Some("the request is not multipart".to_string());
+            return error.into_response();
         }
-        let mut error = ApiError::bad_request("Failed to parse multipart request");
-        error.details = Some("the request is not multipart".to_string());
-        return error.into_response();
     }
     let response = next.run(request).await;
     // L amont repond 404 quand la methode ne convient pas ; axum repond 405.
