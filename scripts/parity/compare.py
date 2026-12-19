@@ -30,6 +30,18 @@ CHECKOUT = os.environ.get("SNAP_UPSTREAM_CHECKOUT", "/tmp/snapotter-upstream/Sna
 SAMPLE = os.environ.get("SNAP_SAMPLE", "/tmp/snaptest/echantillon.png")
 
 
+# Verdicts de chaque verification, dans l ordre d execution.
+VERDICTS = []
+
+
+def note(verdict):
+    # Enregistre le verdict d une verification et le rend. Le harnais sort en
+    # erreur si une verification s ecarte : sans cela, une regression ne
+    # serait signalee que dans la sortie.
+    VERDICTS.append(verdict)
+    return verdict
+
+
 def multipart(fields, files):
     boundary = "----snapparity" + hashlib.sha1(os.urandom(8)).hexdigest()
     chunks = []
@@ -296,7 +308,7 @@ def compare_json_tool(path, body, label):
     verdict = "OK" if identique else "ECART"
     print("[%s] %-28s %s" % (verdict, label,
                              json.dumps(results, ensure_ascii=False)[:220]))
-    return verdict
+    return note(verdict)
 
 
 # Reglages dont la valeur depend de l'instance : on verifie la presence,
@@ -357,7 +369,7 @@ def compare_settings():
     resume = "; ".join(ecarts) if ecarts else json.dumps(
         {"cles": sorted(rust)}, ensure_ascii=False)[:200]
     print("[%s] %-28s %s" % (verdict, "settings", resume))
-    return verdict
+    return note(verdict)
 
 
 def compare_session():
@@ -387,7 +399,7 @@ def compare_session():
     verdict = "OK" if identique else "ECART"
     print("[%s] %-28s %s" % (verdict, "auth/session",
                              json.dumps(bodies.get("rust"), ensure_ascii=False)[:180]))
-    return verdict
+    return note(verdict)
 
 
 def compare_library():
@@ -423,7 +435,7 @@ def compare_library():
     verdict = "OK" if identique else "ECART"
     print("[%s] %-28s %s" % (verdict, "bibliotheque",
                              json.dumps(results.get("rust"), ensure_ascii=False)[:180]))
-    return verdict
+    return note(verdict)
 
 
 def compare_features():
@@ -457,7 +469,7 @@ def compare_features():
     verdict = "OK" if identique else "ECART"
     print("[%s] %-28s %s" % (verdict, "features",
                              json.dumps(bodies.get("rust"), ensure_ascii=False)[:180]))
-    return verdict
+    return note(verdict)
 
 
 def compare_get(path, label, compare_values=True, ignore_paths=(), sort_list=None):
@@ -507,7 +519,7 @@ def compare_get(path, label, compare_values=True, ignore_paths=(), sort_list=Non
     verdict = "OK" if identique else "ECART"
     print("[%s] %-28s %s" % (verdict, label,
                              json.dumps(results, ensure_ascii=False)[:220]))
-    return verdict
+    return note(verdict)
 
 
 
@@ -538,7 +550,7 @@ def compare_text(path, label):
     verdict = "OK" if identique else "ECART"
     print("[%s] %-28s amont=%d octets rust=%d octets"
           % (verdict, label, len(bodies["amont"]), len(bodies["rust"])))
-    return verdict
+    return note(verdict)
 
 
 def compare_json_body_tool(path, body, label):
@@ -581,7 +593,7 @@ def compare_json_body_tool(path, body, label):
     nature = "contrat" if not (meme_statut and memes_cles) else "rendu"
     print("[%s] %-28s %s" % (verdict, "%s (%s)" % (label, nature),
                            json.dumps(results, ensure_ascii=False)))
-    return verdict
+    return note(verdict)
 
 
 def compare_tool(section, tool, settings, sample, label):
@@ -707,7 +719,7 @@ def compare_tool(section, tool, settings, sample, label):
     nature = "contrat" if not (meme_statut and memes_cles) else "rendu"
     print("[%s] %-28s %s" % (verdict, "%s (%s)" % (label, nature),
                            json.dumps(results, ensure_ascii=False)))
-    return verdict
+    return note(verdict)
 
 
 def tool_paths_from_openapi(checkout):
@@ -760,6 +772,7 @@ def main():
         print("[%s] catalogue : %d outils Rust, %d chemins outil amont, %d manquants, %d en trop"
               % ("OK" if not missing and not extra else "ECART", len(rust_paths),
                  len(tool_paths), len(missing), len(extra)))
+        note("OK" if not missing and not extra else "ECART")
         for path in missing[:10]:
             print("       manquant : %s" % path)
         for path in extra[:10]:
@@ -1209,7 +1222,11 @@ def main():
     compare_get("/api/v1/files", "files", compare_values=False)
     compare_library()
     compare_get("/api/v1/api-keys", "api-keys")
-    return 0
+
+    ecarts = sum(1 for verdict in VERDICTS if verdict != "OK")
+    print()
+    print("harnais : %d cas, %d ecart(s)" % (len(VERDICTS), ecarts))
+    return 1 if ecarts else 0
 
 
 if __name__ == "__main__":

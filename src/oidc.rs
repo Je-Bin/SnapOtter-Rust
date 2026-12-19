@@ -232,25 +232,30 @@ pub async fn callback(
     if !settings.enabled {
         return (StatusCode::NOT_FOUND, "OIDC is not enabled").into_response();
     }
-    let Some(code) = query.get("code") else {
-        return (StatusCode::BAD_REQUEST, "Code manquant").into_response();
-    };
+    // L amont renvoie vers la page de connexion quand l etat OIDC est absent,
+    // invalide ou incoherent ; le port fait de meme.
+    let base = state.cfg.base_path.trim_end_matches('/');
+    let redirect = |code: &str| Redirect::to(&format!("{base}/login?error={code}")).into_response();
     let Some(cookie) = cookie_value(&headers, "oidc-state") else {
-        return (StatusCode::BAD_REQUEST, "Session OIDC expiree").into_response();
+        return redirect("oidc_session_expired");
     };
     if !verify(&cookie, &settings.cookie_secret) {
-        return (StatusCode::BAD_REQUEST, "Etat OIDC invalide").into_response();
+        return redirect("oidc_session_expired");
     }
     let payload_part = cookie.split_once('.').map(|(value, _)| value).unwrap_or(&cookie);
     let Ok(payload) = serde_json::from_str::<Value>(payload_part) else {
-        return (StatusCode::BAD_REQUEST, "Etat OIDC illisible").into_response();
+        return redirect("oidc_session_expired");
     };
     let expected_state = payload.get("state").and_then(|value| value.as_str()).unwrap_or_default();
-    if let Some(returned) = query.get("state") {
-        if returned != expected_state {
-            return (StatusCode::BAD_REQUEST, "Etat OIDC incoherent").into_response();
-        }
+    if query.get("state").map(|value| value.as_str()) != Some(expected_state) {
+        return redirect("oidc_session_expired");
     }
+    if query.contains_key("error") {
+        return redirect("oidc_auth_failed");
+    }
+    let Some(code) = query.get("code") else {
+        return redirect("oidc_session_expired");
+    };
     let verifier = payload
         .get("verifier")
         .and_then(|value| value.as_str())

@@ -89,7 +89,7 @@ fn admin_count(state: &AppState) -> i64 {
 }
 
 /// Utilisateur de la requete, ou erreur 401.
-fn require_user(
+pub(crate) fn require_user(
     state: &AppState,
     headers: &axum::http::HeaderMap,
 ) -> Result<auth::AuthUser, ApiError> {
@@ -106,7 +106,7 @@ fn require_user(
 }
 
 /// Administrateur autorise a gerer les comptes.
-fn require_admin(
+pub(crate) fn require_admin(
     state: &AppState,
     headers: &axum::http::HeaderMap,
 ) -> Result<auth::AuthUser, ApiError> {
@@ -236,9 +236,12 @@ pub async fn list_users(
 pub async fn register(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    axum::Json(body): axum::Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
+    // L'amont verifie l'authentification avant de lire le corps : une
+    // requete sans jeton repond 401, pas 415.
     let admin = require_admin(&state, &headers)?;
+    let body = crate::api::json_body_or_empty(&body)?;
     let username = body.get("username").and_then(|v| v.as_str()).unwrap_or("");
     let password = body.get("password").and_then(|v| v.as_str()).unwrap_or("");
     if username.is_empty() || password.is_empty() {
@@ -402,9 +405,11 @@ pub async fn update_user(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Path(id): Path<String>,
-    axum::Json(body): axum::Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
+    // L'amont verifie l'authentification avant de lire le corps.
     let admin = require_admin(&state, &headers)?;
+    let body = crate::api::json_body_or_empty(&body)?;
     if id == ANONYMOUS_ID {
         return Err(ApiError::not_found("User not found"));
     }
@@ -512,14 +517,96 @@ pub async fn update_user(
     Ok(axum::Json(json!({ "ok": true })).into_response())
 }
 
+/// POST /api/auth/change-password : change le mot de passe du compte connecte.
+///
+/// L amont exige le mot de passe actuel, applique la meme politique de mot de
+/// passe que la creation de compte, puis revoque les autres sessions et les
+/// cles d API du compte.
+pub async fn change_password(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<axum::response::Response, ApiError> {
+    let user = require_user(&state, &headers)?;
+    let body = crate::api::json_body_or_empty(&body)?;
+    let current_password = body
+        .get("currentPassword")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let new_password = body
+        .get("newPassword")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if current_password.is_empty() || new_password.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "Current password and new password are required",
+        ));
+    }
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+    let stored: Option<Option<String>> = conn
+        .query_row(
+            "SELECT password_hash FROM users WHERE id = ?1",
+            rusqlite::params![user.id],
+            |row| row.get(0),
+        )
+        .ok();
+    let Some(password_hash) = stored else {
+        return Err(ApiError::not_found("User not found"));
+    };
+    let Some(password_hash) = password_hash.filter(|hash| !hash.is_empty()) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "OIDC_NO_PASSWORD",
+            "Password changes are managed by your identity provider.",
+        ));
+    };
+    let policy = password_policy(&state);
+    if let Some(failure) = auth::validate_password_strength(new_password, policy) {
+        return Err(weak_password_error(&failure));
+    }
+    if !auth::verify_password(current_password, &password_hash) {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "INVALID_PASSWORD",
+            "Current password is incorrect",
+        ));
+    }
+    let hash = auth::hash_password(&auth::normalize_password(new_password))
+        .map_err(|e| ApiError::internal(e))?;
+    conn.execute(
+        "UPDATE users SET password_hash = ?1, must_change_password = 0, updated_at = ?2
+         WHERE id = ?3",
+        rusqlite::params![hash, util::now_iso(), user.id],
+    )
+    .map_err(|e| ApiError::internal(e.to_string()))?;
+    // Les autres sessions du compte et ses cles d API sont revoques ; la
+    // session courante reste valide.
+    if let Some(token) = crate::api::session_token(&headers) {
+        let session_id = auth::hash_session_token(&token);
+        let _ = conn.execute(
+            "DELETE FROM sessions WHERE user_id = ?1 AND id != ?2",
+            rusqlite::params![user.id, session_id],
+        );
+    }
+    let _ = conn.execute(
+        "DELETE FROM api_keys WHERE user_id = ?1",
+        rusqlite::params![user.id],
+    );
+    Ok(axum::Json(json!({ "ok": true })).into_response())
+}
+
 /// POST /api/auth/users/:id/reset-password : reinitialise un mot de passe.
 pub async fn reset_password(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Path(id): Path<String>,
-    axum::Json(body): axum::Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
+    // L'amont verifie l'authentification avant de lire le corps.
     let admin = require_admin(&state, &headers)?;
+    let body = crate::api::json_body_or_empty(&body)?;
     if id == ANONYMOUS_ID {
         return Err(ApiError::not_found("User not found"));
     }

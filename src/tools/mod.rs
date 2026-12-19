@@ -28,6 +28,7 @@ pub mod image_ops2;
 pub mod image_ops3;
 pub mod meme;
 pub mod media_extra;
+pub mod masks;
 pub mod media_more;
 pub mod misc_tools;
 pub mod media_ops;

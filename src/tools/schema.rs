@@ -131,6 +131,21 @@ impl Field {
         }
     }
 
+    /// Champ couleur : un code hexadecimal, ou le mot "transparent".
+    ///
+    /// L amont accepte les deux formes sur les decoupes (fond de la forme).
+    pub fn hex_or_transparent(name: &'static str, default: &'static str) -> Self {
+        Self {
+            name,
+            kind: FieldKind::Text {
+                min_len: None,
+                max_len: None,
+                default: Some(default.to_string()),
+            },
+            required: false,
+        }
+    }
+
     /// Champ chaine obligatoire.
     pub fn text_required(name: &'static str, max_len: usize) -> Self {
         Self {

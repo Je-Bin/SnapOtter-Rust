@@ -4,6 +4,7 @@
 //! /api/auth/login, /api/auth/logout, /api/v1/tools/<section>/<outil>,
 //! /api/v1/download/<jobId>/<fichier>, /api/v1/jobs/<id>, /api/v1/health.
 
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -638,7 +639,7 @@ async fn feature_gate(
     }
     // Un outil dont le pack de fonctions n est pas installe est refuse
     // avant la lecture du corps : c est la reponse 501 de l amont.
-    if is_post {
+    if is_post && !CUSTOM_AI_ROUTES.contains(&relative.as_str()) {
         if let Some(tool_id) = tool_id_of(&relative) {
             if let Some(bundle) = feature_status::bundle_for_tool(&tool_id) {
                 if !feature_status::bundle_is_installed(bundle.id) {
@@ -666,6 +667,24 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/health"), get(health))
         .route(&format!("{base}/api/auth/login"), post(login))
         .route(&format!("{base}/api/auth/logout"), post(logout))
+        .route(
+            &format!("{base}/api/auth/change-password"),
+            post(crate::users::change_password),
+        )
+        // MFA : comme l amont, les routes existent et repondent les memes
+        // codes, la licence enterprise n etant pas accordee.
+        .route(&format!("{base}/api/auth/mfa/enroll"), post(crate::mfa::enroll))
+        .route(&format!("{base}/api/auth/mfa/verify"), post(crate::mfa::verify))
+        .route(
+            &format!("{base}/api/auth/mfa/enroll-complete"),
+            post(crate::mfa::enroll_complete),
+        )
+        .route(&format!("{base}/api/auth/mfa/complete"), post(crate::mfa::complete))
+        .route(&format!("{base}/api/auth/mfa/disable"), post(crate::mfa::disable))
+        .route(
+            &format!("{base}/api/auth/users/{{id}}/mfa/reset"),
+            post(crate::mfa::reset),
+        )
         .route(&format!("{base}/api/auth/me"), get(me))
         // Gestion des comptes.
         .route(&format!("{base}/api/auth/users"), get(crate::users::list_users))
@@ -678,6 +697,15 @@ pub fn router(state: AppState) -> Router {
         .route(
             &format!("{base}/api/auth/users/{{id}}/reset-password"),
             post(crate::users::reset_password),
+        )
+        // Routes d outil qui valident leurs reglages avant le pack de fonctions.
+        .route(
+            &format!("{base}/api/v1/tools/image/passport-photo/generate"),
+            post(passport_photo_generate),
+        )
+        .route(
+            &format!("{base}/api/v1/tools/image/remove-background/effects"),
+            post(remove_background_effects),
         )
         .route(&format!("{base}/api/v1/tools/files/base64"), post(json_base64))
         .route(&format!("{base}/api/v1/tools/files/convert-case"), post(json_convert_case))
@@ -734,6 +762,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route(&format!("{base}/api/v1/download/{{job_id}}/{{filename}}"), get(download))
         .route(&format!("{base}/api/v1/jobs/{{job_id}}"), get(job_status))
+        .route(
+            &format!("{base}/api/v1/jobs/{{job_id}}/progress"),
+            get(job_progress),
+        )
         // Surface applicative : preferences, reglages, fichiers, cles d'API.
         .route(&format!("{base}/api/auth/oidc/login"), get(crate::oidc::login))
         .route(
@@ -777,6 +809,14 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/enterprise/ip-allowlist"), get(crate::app_surface3::enterprise_guard))
         .route(&format!("{base}/api/v1/enterprise/siem/config"), get(crate::app_surface3::enterprise_guard))
         .route(&format!("{base}/api/v1/scim/v2/Users"), get(crate::app_surface3::scim_guard))
+        .route(
+            &format!("{base}/api/v1/scim/v2/Users/{{id}}"),
+            get(crate::app_surface3::scim_guard),
+        )
+        .route(
+            &format!("{base}/api/v1/scim/v2/Groups/{{id}}"),
+            get(crate::app_surface3::scim_guard),
+        )
         .route(&format!("{base}/api/v1/scim/v2/Groups"), get(crate::app_surface3::scim_guard))
         .route(&format!("{base}/api/v1/scim/v2/ServiceProviderConfig"), get(crate::app_surface3::scim_service_provider))
         .route(&format!("{base}/api/v1/scim/v2/Schemas"), get(crate::app_surface3::scim_schemas))
@@ -934,12 +974,25 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
+/// Lit un corps JSON en tolerant.
+///
+/// L'amont ne refuse jamais un corps vide ou mal forme par un 415 : la
+/// validation du corps vient apres, et repond 400. Le port lit donc le corps
+/// lui-meme, comme Fastify.
+pub(crate) fn json_body_or_empty(body: &axum::body::Bytes) -> Result<Value, ApiError> {
+    if body.is_empty() {
+        return Ok(Value::Object(Default::default()));
+    }
+    serde_json::from_slice(body).map_err(|_| ApiError::bad_request("Malformed JSON in request body"))
+}
+
 /// POST /api/auth/login
 async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
+    let body = json_body_or_empty(&body)?;
     if !state.cfg.auth_enabled {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1080,6 +1133,97 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Va
 }
 
 
+/// Les deux routes d outil qui valident leurs reglages avant le pack de
+/// fonctions : l amont les ecrit a la main, hors de l usine d outils.
+const CUSTOM_AI_ROUTES: [&str; 2] = [
+    "/api/v1/tools/image/passport-photo/generate",
+    "/api/v1/tools/image/remove-background/effects",
+];
+
+/// Regles d une route d outil qui valide ses reglages avant le pack.
+///
+/// L amont a deux routes qui ne passent pas par l usine d outils :
+/// "passport-photo/generate" et "remove-background/effects". Elles valident
+/// leurs reglages avant de regarder le pack de fonctions, et repondent donc
+/// 400 la ou les autres outils IA repondent 501.
+async fn custom_ai_route(
+    state: AppState,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+    required: &[&str],
+) -> Result<Response, ApiError> {
+    require_user(&state, &headers)?;
+    let mut settings = json!({});
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::bad_request(e.to_string()))?
+    {
+        if field.name().unwrap_or_default() == "settings" {
+            let text = field
+                .text()
+                .await
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            if !text.trim().is_empty() {
+                settings = serde_json::from_str(&text)
+                    .map_err(|e| ApiError::bad_request(format!("Invalid settings: {e}")))?;
+            }
+        } else {
+            let _ = field.bytes().await;
+        }
+    }
+    let missing: Vec<String> = required
+        .iter()
+        .filter(|name| {
+            settings
+                .get(**name)
+                .and_then(|value| value.as_str())
+                .map(|value| value.is_empty())
+                .unwrap_or(true)
+        })
+        .map(|name| format!("{name}: Required"))
+        .collect();
+    if !missing.is_empty() {
+        let mut error = ApiError::bad_request("Invalid settings");
+        error.code = "BAD_REQUEST";
+        error.details = Some(if missing.len() == 1 {
+            "Required".to_string()
+        } else {
+            missing.join("; ")
+        });
+        return Err(error);
+    }
+    // Les reglages sont valides : le pack de fonctions decide maintenant.
+    let bundle = feature_status::bundle_for_tool("passport-photo");
+    if let Some(bundle) = bundle {
+        if !feature_status::bundle_is_installed(bundle.id) {
+            return Err(feature_status::not_installed_error(bundle));
+        }
+    }
+    Err(ApiError::new(
+        StatusCode::NOT_IMPLEMENTED,
+        "TOOL_NOT_IMPLEMENTED",
+        "Tool not implemented yet: passport-photo",
+    ))
+}
+
+/// POST /api/v1/tools/image/passport-photo/generate : la phase 2.
+async fn passport_photo_generate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    multipart: Multipart,
+) -> Result<Response, ApiError> {
+    custom_ai_route(state, headers, multipart, &["filename"]).await
+}
+
+/// POST /api/v1/tools/image/remove-background/effects : la phase 2.
+async fn remove_background_effects(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    multipart: Multipart,
+) -> Result<Response, ApiError> {
+    custom_ai_route(state, headers, multipart, &["jobId", "filename"]).await
+}
 /// POST /api/v1/tools/<section>/<outil>
 async fn run_tool(
     State(state): State<AppState>,
@@ -1440,6 +1584,86 @@ async fn download(
         .into_response())
 }
 
+/// GET /api/v1/jobs/<id>/progress : le flux d avancement (SSE).
+///
+/// L amont envoie une trame par changement d etat, un battement de coeur
+/// toutes les 20 secondes, et ferme le flux sur un etat terminal.
+async fn job_progress(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(job_id): Path<String>,
+) -> Result<Response, ApiError> {
+    require_user(&state, &headers)?;
+    let Some(current) = jobs::job_state(&state.db, &job_id) else {
+        return Err(ApiError::not_found("Job not found"));
+    };
+    let (sender, receiver) = tokio::sync::mpsc::channel::<String>(8);
+    let stream_state = state.clone();
+    let stream_job = job_id.clone();
+    tokio::spawn(async move {
+        let mut last = current.to_string();
+        let mut ticks: u64 = 0;
+        let _ = sender.send(last.clone()).await;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            ticks += 1;
+            let Some(state_value) = jobs::job_state(&stream_state.db, &stream_job) else {
+                break;
+            };
+            let frame = state_value.to_string();
+            if frame != last {
+                last = frame.clone();
+                if sender.send(frame).await.is_err() {
+                    break;
+                }
+            } else if ticks % 40 == 0 {
+                if sender.send("{\"type\":\"heartbeat\"}".to_string()).await.is_err() {
+                    break;
+                }
+            }
+            if jobs::job_is_terminal(&state_value) {
+                break;
+            }
+        }
+    });
+    let body = axum::body::Body::from_stream(JobProgressStream { receiver });
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/event-stream"),
+            (header::CACHE_CONTROL, "no-cache"),
+            (header::CONNECTION, "keep-alive"),
+            (axum::http::header::HeaderName::from_static("x-accel-buffering"), "no"),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+/// Transforme les trames du flux en trames SSE.
+struct JobProgressStream {
+    receiver: tokio::sync::mpsc::Receiver<String>,
+}
+
+impl futures_core::Stream for JobProgressStream {
+    type Item = Result<axum::body::Bytes, std::io::Error>;
+
+    fn poll_next(
+        self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        match this.receiver.poll_recv(cx) {
+            std::task::Poll::Ready(Some(frame)) => {
+                std::task::Poll::Ready(Some(Ok(axum::body::Bytes::from(format!(
+                    "data: {frame}\n\n"
+                )))))
+            }
+            std::task::Poll::Ready(None) => std::task::Poll::Ready(None),
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    }
+}
 /// GET /api/v1/jobs/<id>
 async fn job_status(
     State(state): State<AppState>,

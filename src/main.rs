@@ -15,6 +15,7 @@ mod errors;
 mod feature_status;
 mod files;
 mod jobs;
+mod mfa;
 mod oidc;
 mod permissions;
 mod security;

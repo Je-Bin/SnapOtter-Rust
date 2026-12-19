@@ -307,6 +307,12 @@ fn gaussian_blur_rgba(image: &RgbaImage, sigma: f32) -> RgbaImage {
 }
 
 /// Cadre carree derive du zoom et des decalages, comme l'amont.
+fn is_hex_color(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
 fn square_frame(width: u32, height: u32, zoom: f64, offset_x: f64, offset_y: f64) -> (u32, u32, u32) {
     let mut size = ((width.min(height) as f64) / zoom).round() as u32;
     size = size.clamp(8, width.min(height));
@@ -332,7 +338,7 @@ impl ToolHandler for CircleCrop {
             bounded("offsetY", 0.0, 1.0, 0.5),
             bounded_int("borderWidth", 0.0, 200.0, 0.0),
             Field::hex_color("borderColor", "#ffffff"),
-            Field::hex_color("background", "#000000"),
+            Field::hex_or_transparent("background", "transparent"),
             bounded_int("outputSize", 0.0, 4096.0, 0.0),
         ];
         let settings = schema::validate(&ctx.settings, &fields)?;
@@ -359,43 +365,54 @@ impl ToolHandler for CircleCrop {
         let canvas = size + 2 * border_width;
 
         let square = image.crop_imm(left, top, size, size).to_rgba8();
-        let radius = size as f32 / 2.0;
-        let center = size as f32 / 2.0;
-        let mut circle = RgbaImage::new(size, size);
-        for (x, y, pixel) in square.enumerate_pixels() {
-            let dx = x as f32 + 0.5 - center;
-            let dy = y as f32 + 0.5 - center;
-            if dx * dx + dy * dy <= radius * radius {
-                circle.put_pixel(x, y, *pixel);
+        let half = size as f64 / 2.0;
+        // Le masque est un SVG rendu par librsvg, comme l amont : c est lui
+        // qui anticrenele le bord du cercle.
+        let mask_svg = format!(
+            "<svg width=\"{size}\" height=\"{size}\"><circle cx=\"{half}\" cy=\"{half}\" r=\"{half}\" fill=\"#fff\"/></svg>"
+        );
+        let mut circle = square.clone();
+        match super::masks::render(&mask_svg) {
+            Ok(mask) => super::masks::apply_mask(&mut circle, &mask),
+            Err(_) => {
+                // Repli sans rendu vectoriel.
+                let radius = size as f32 / 2.0;
+                let center = size as f32 / 2.0;
+                for (x, y, pixel) in circle.enumerate_pixels_mut() {
+                    let dx = x as f32 + 0.5 - center;
+                    let dy = y as f32 + 0.5 - center;
+                    if dx * dx + dy * dy > radius * radius {
+                        pixel.0 = [0, 0, 0, 0];
+                    }
+                }
             }
         }
 
-        let background = text("background", "#000000");
+        let background = text("background", "transparent");
+        if background != "transparent" && !is_hex_color(&background) {
+            return Err(ToolError::invalid("Invalid settings"));
+        }
         let fill = if background == "transparent" {
             [0, 0, 0, 0]
         } else {
             parse_hex(&background)
         };
-        let border_color = parse_hex(&text("borderColor", "#ffffff"));
+        let border_color = text("borderColor", "#ffffff");
         let mut canvas_image = RgbaImage::from_pixel(canvas, canvas, Rgba(fill));
 
-        // Anneau de bordure, puis l'image circulaire par-dessus.
+        // Anneau de bordure, puis l image circulaire par-dessus.
         if border_width > 0 {
-            let outer = size as f32 / 2.0 + border_width as f32;
-            for y in 0..canvas_image.height() {
-                for x in 0..canvas_image.width() {
-                    let dx = x as f32 + 0.5 - canvas as f32 / 2.0;
-                    let dy = y as f32 + 0.5 - canvas as f32 / 2.0;
-                    let distance = (dx * dx + dy * dy).sqrt();
-                    if distance > radius && distance <= outer {
-                        canvas_image.put_pixel(x, y, Rgba(border_color));
-                    }
-                }
+            let ring_svg = format!(
+                "<svg width=\"{canvas}\" height=\"{canvas}\"><circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{border_color}\"/></svg>",
+                canvas as f64 / 2.0,
+                canvas as f64 / 2.0,
+                half + border_width as f64
+            );
+            if let Ok(ring) = super::masks::render(&ring_svg) {
+                super::masks::overlay(&mut canvas_image, &ring, 0, 0);
             }
         }
-        for (x, y, pixel) in circle.enumerate_pixels() {
-            canvas_image.put_pixel(x + border_width, y + border_width, *pixel);
-        }
+        super::masks::overlay(&mut canvas_image, &circle, border_width as i64, border_width as i64);
 
         let mut final_image = DynamicImage::ImageRgba8(canvas_image);
         let output_size = number("outputSize") as u32;
@@ -415,6 +432,36 @@ impl ToolHandler for CircleCrop {
     }
 }
 
+/// Le "squircle" de l amont : une superellipse d exposant 4, echantillonnee
+/// en 128 points.
+fn squircle_path(size: u32) -> String {
+    const SAMPLES: usize = 128;
+    let a = size as f64 / 2.0;
+    let exp = 2.0 / 4.0;
+    let mut points = Vec::with_capacity(SAMPLES);
+    for index in 0..SAMPLES {
+        let t = (index as f64 / SAMPLES as f64) * 2.0 * std::f64::consts::PI;
+        let cosine = t.cos();
+        let sine = t.sin();
+        let x = a + a * cosine.signum() * cosine.abs().powf(exp);
+        let y = a + a * sine.signum() * sine.abs().powf(exp);
+        points.push(format!("{x:.2},{y:.2}"));
+    }
+    format!("M{}Z", points.join("L"))
+}
+
+/// Le SVG de la forme, comme l amont.
+fn shape_svg(shape: &str, size: u32, radius: f64, fill: &str) -> String {
+    let body = if shape == "squircle" {
+        format!("<path d=\"{}\" fill=\"{fill}\"/>", squircle_path(size))
+    } else {
+        format!(
+            "<rect width=\"{size}\" height=\"{size}\" rx=\"{radius}\" ry=\"{radius}\" fill=\"{fill}\"/>"
+        )
+    };
+    format!("<svg width=\"{size}\" height=\"{size}\">{body}</svg>")
+}
+
 /// Outil rounded-crop : decoupe a coins arrondis.
 pub struct RoundedCrop;
 
@@ -432,7 +479,7 @@ impl ToolHandler for RoundedCrop {
             bounded("offsetY", 0.0, 1.0, 0.5),
             bounded_int("borderWidth", 0.0, 200.0, 0.0),
             Field::hex_color("borderColor", "#ffffff"),
-            Field::hex_color("background", "#000000"),
+            Field::hex_or_transparent("background", "transparent"),
             bounded_int("outputSize", 0.0, 4096.0, 0.0),
         ];
         let settings = schema::validate(&ctx.settings, &fields)?;
@@ -465,54 +512,58 @@ impl ToolHandler for RoundedCrop {
         let square = image.crop_imm(left, top, size, size).to_rgba8();
 
         // Rayon en pourcentage du petit cote (0 = carre, 50 = cercle).
-        let radius = (number("cornerRadius") / 100.0 * size as f64) as f32;
-        let mut masked = RgbaImage::new(size, size);
-        for (x, y, pixel) in square.enumerate_pixels() {
-            let inside = if shape == "squircle" {
-                // Superellipse d'exposant 4, comme le "squircle" iOS.
-                let nx = (x as f32 + 0.5) / size as f32 * 2.0 - 1.0;
-                let ny = (y as f32 + 0.5) / size as f32 * 2.0 - 1.0;
-                nx.abs().powf(4.0) + ny.abs().powf(4.0) <= 1.0
-            } else {
-                inside_rounded_rect(
-                    x as f32,
-                    y as f32,
-                    size as f32,
-                    size as f32,
-                    radius,
-                )
-            };
-            if inside {
-                masked.put_pixel(x, y, *pixel);
+        let radius = (number("cornerRadius") / 100.0 * size as f64).min(size as f64 / 2.0);
+        // Le masque est un SVG rendu par librsvg, comme l amont : c est lui
+        // qui anticrenele le bord de la forme.
+        let mask_svg = shape_svg(&shape, size, radius, "#fff");
+        let mut masked = square.clone();
+        match super::masks::render(&mask_svg) {
+            Ok(mask) => super::masks::apply_mask(&mut masked, &mask),
+            Err(_) => {
+                // Repli sans rendu vectoriel.
+                let radius = radius as f32;
+                for (x, y, pixel) in masked.enumerate_pixels_mut() {
+                    let inside = if shape == "squircle" {
+                        // Superellipse d exposant 4, comme le "squircle" iOS.
+                        let nx = (x as f32 + 0.5) / size as f32 * 2.0 - 1.0;
+                        let ny = (y as f32 + 0.5) / size as f32 * 2.0 - 1.0;
+                        nx.abs().powf(4.0) + ny.abs().powf(4.0) <= 1.0
+                    } else {
+                        inside_rounded_rect(
+                            x as f32,
+                            y as f32,
+                            size as f32,
+                            size as f32,
+                            radius,
+                        )
+                    };
+                    if !inside {
+                        pixel.0 = [0, 0, 0, 0];
+                    }
+                }
             }
         }
 
-        let background = text("background", "#000000");
+        let background = text("background", "transparent");
+        if background != "transparent" && !is_hex_color(&background) {
+            return Err(ToolError::invalid("Invalid settings"));
+        }
         let fill = if background == "transparent" {
             [0, 0, 0, 0]
         } else {
             parse_hex(&background)
         };
-        let border_color = parse_hex(&text("borderColor", "#ffffff"));
+        let border_color = text("borderColor", "#ffffff");
         let mut canvas_image = RgbaImage::from_pixel(canvas, canvas, Rgba(fill));
         if border_width > 0 {
-            let outer = size as f32 / 2.0 + border_width as f32;
-            let center = canvas as f32 / 2.0;
-            for y in 0..canvas_image.height() {
-                for x in 0..canvas_image.width() {
-                    let dx = x as f32 + 0.5 - center;
-                    let dy = y as f32 + 0.5 - center;
-                    let distance = (dx * dx + dy * dy).sqrt();
-                    let inner = size as f32 / 2.0;
-                    if distance > inner && distance <= outer {
-                        canvas_image.put_pixel(x, y, Rgba(border_color));
-                    }
-                }
+            // L anneau est la meme forme, etendue a la toile et elargie de
+            // l epaisseur de la bordure.
+            let ring_svg = shape_svg(&shape, canvas, radius + border_width as f64, &border_color);
+            if let Ok(ring) = super::masks::render(&ring_svg) {
+                super::masks::overlay(&mut canvas_image, &ring, 0, 0);
             }
         }
-        for (x, y, pixel) in masked.enumerate_pixels() {
-            canvas_image.put_pixel(x + border_width, y + border_width, *pixel);
-        }
+        super::masks::overlay(&mut canvas_image, &masked, border_width as i64, border_width as i64);
 
         let mut final_image = DynamicImage::ImageRgba8(canvas_image);
         let output_size = number("outputSize") as u32;

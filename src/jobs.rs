@@ -105,6 +105,14 @@ pub fn finish_job(
     Ok(())
 }
 
+/// Le job est-il dans un etat terminal (le flux SSE se ferme alors) ?
+pub fn job_is_terminal(state: &Value) -> bool {
+    matches!(
+        state.get("status").and_then(|v| v.as_str()),
+        Some("completed") | Some("failed") | Some("cancelled") | Some("canceled")
+    )
+}
+
 /// Etat d'un job, pour la route /api/v1/jobs/<id>.
 ///
 /// La forme suit celle de l'amont : jobId, status, createdAt, progress

@@ -1148,35 +1148,53 @@ impl ToolHandler for Histogram {
             })
         };
 
-        // Graphique : 512x320, fond sombre, trois courbes semi-transparentes
-        // (comme le SVG de l'amont).
+        // Graphique : 512x320, fond sombre, trois courbes semi-transparentes.
+        // L amont ecrit un SVG et le rasterise avec librsvg : le port fait de
+        // meme, pour un rendu identique.
         let (chart_width, chart_height) = (512u32, 320u32);
-        // Le graphique est rendu en RVBA comme l'amont (son SVG passe par
-        // un rasteriseur qui produit de l'alpha).
-        let mut chart = image::RgbaImage::new(chart_width, chart_height);
-        for pixel in chart.pixels_mut() {
-            *pixel = image::Rgba([0x1a, 0x1a, 0x2e, 255]);
-        }
-        let scale_x = chart_width as f32 / 255.0;
+        let scale_x = chart_width as f64 / 255.0;
         let scale_y = if max_bin > 0 {
-            chart_height as f32 / max_bin as f32
+            chart_height as f64 / max_bin as f64
         } else {
             1.0
         };
-        let draw_series = |bins: &[u32; 256], color: [u8; 3], chart: &mut image::RgbaImage| {
+        let points_of = |bins: &[u32; 256]| -> String {
+            let mut parts = Vec::with_capacity(256);
+            for index in 0..256usize {
+                let x = (index as f64 * scale_x).round() as i64;
+                let y = (chart_height as f64 - bins[index] as f64 * scale_y).round() as i64;
+                parts.push(format!("{x},{y}"));
+            }
+            parts.join(" ")
+        };
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{chart_width}\" height=\"{chart_height}\" viewBox=\"0 0 {chart_width} {chart_height}\">\
+             <rect width=\"100%\" height=\"100%\" fill=\"#1a1a2e\"/>\
+             <polyline points=\"{}\" fill=\"none\" stroke=\"rgba(255,0,0,0.6)\" stroke-width=\"1.5\"/>\
+             <polyline points=\"{}\" fill=\"none\" stroke=\"rgba(0,255,0,0.6)\" stroke-width=\"1.5\"/>\
+             <polyline points=\"{}\" fill=\"none\" stroke=\"rgba(0,128,255,0.6)\" stroke-width=\"1.5\"/>\
+             </svg>",
+            points_of(&r_bins),
+            points_of(&g_bins),
+            points_of(&b_bins),
+        );
+        let chart = super::masks::render(&svg).unwrap_or_else(|_| {
+            // Repli sans rendu vectoriel.
+            let mut chart = image::RgbaImage::new(chart_width, chart_height);
+            for pixel in chart.pixels_mut() {
+                *pixel = image::Rgba([0x1a, 0x1a, 0x2e, 255]);
+            }
             let mut previous: Option<(i64, i64)> = None;
             for index in 0..256usize {
-                let x = (index as f32 * scale_x).round() as i64;
-                let y = (chart_height as f32 - bins[index] as f32 * scale_y).round() as i64;
+                let x = (index as f64 * scale_x).round() as i64;
+                let y = (chart_height as f64 - r_bins[index] as f64 * scale_y).round() as i64;
                 if let Some((px, py)) = previous {
-                    draw_line(chart, px, py, x, y, color, 0.6);
+                    draw_line(&mut chart, px, py, x, y, [255, 0, 0], 0.6);
                 }
                 previous = Some((x, y));
             }
-        };
-        draw_series(&r_bins, [255, 0, 0], &mut chart);
-        draw_series(&g_bins, [0, 255, 0], &mut chart);
-        draw_series(&b_bins, [0, 128, 255], &mut chart);
+            chart
+        });
 
         let data = super::image_ops2::encode(&DynamicImage::ImageRgba8(chart), image::ImageFormat::Png, None)?;
         let base = super::image_ops2::base_name_pub(&input.filename);

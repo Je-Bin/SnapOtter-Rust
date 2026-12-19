@@ -153,7 +153,9 @@ Le harnais compare 208 cas (code HTTP, cles de reponse, fichier produit)
 entre l instance en service et le port : **les 208 sont identiques**, fichier
 produit compris : les sorties PNG sont comparees pixel par pixel, les
 sorties JPEG, video et PDF par leur structure. Aucun cas ne diverge sur
-le contrat HTTP.
+le contrat HTTP. Trois cas ont un ecart de rendu sous le seuil du harnais
+(anticrenelage du bord d une decoupe, echantillonnage du collage) : le
+tableau ci-dessous les detaille.
 
 | Cas | Amont | Rust | Ecart |
 |---|---|---|---|
@@ -164,6 +166,9 @@ le contrat HTTP.
 | rotate 45 | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
 | lqip-placeholder | sharp (libvips) | libvips (binaire `vips`) | **0,0 / 0** (identique) |
 | compose (melange multiply) | sharp (libvips) | crate `image`, melange W3C | **0,261 / 1** (arrondi du melange) |
+| circle-crop, rounded-crop | sharp (SVG) + librsvg | librsvg (rsvg-convert) + crate `image` | moyen 1,22 et 0,458 (anticrenelage du bord : le librsvg embarque par sharp n est pas celui de Debian) |
+| histogram | SVG + sharp (librsvg) | SVG + rsvg-convert (librsvg) | **0,0 / 0** (identique) |
+| collage | sharp (libvips) | crate `image`, 23 modeles transcrits de l amont | moyen 0,337 (echantillonnage du redimensionnement des images) |
 | ocr (image) | Tesseract, deux familles de langues comparees (latin et CJK) | Tesseract, memes deux familles comparees | **identique** : l amont ne se fie pas a la detection de script de Tesseract, qui echoue sous dix caracteres, mais compare les deux lectures |
 | video-speed | ffmpeg 8.1.2 | ffmpeg 8.1.4 | **identique** : le port embarque la meme serie de ffmpeg que l amont |
 | beautify | sharp (libvips) + SVG | libvips + librsvg + crate image | **0,001 / 4** (anticrenelage des angles arrondis) |
@@ -458,17 +463,22 @@ controle dans une couche intermediate, avant l'extraction du multipart.
 ### Surface applicative : ce que l instance en service sert reellement
 
 La specification OpenAPI de l amont annonce 418 routes, mais l instance en
-service n en sert qu une partie : les routes MFA et SAML repondent 404, et
+service n en sert qu une partie : les routes SAML repondent 404, et
 `/api/v1/schedules`, `/api/v1/tool-presets`, `/api/v1/config/limits` et
 `/api/v1/shares` repondent 404 elle aussi. En revanche `/api/v1/upload` et
 `/api/v1/preview/generate` sont bien servies (en POST)
 (`gif-tools/info`, `edit-metadata/inspect`, ...) repondent 404 sur l instance
-de reference. Le port suit l instance, pas la specification : il sert les
-memes routes, avec les memes codes et les memes formes.
+de reference.
+
+Le port sert les memes routes que l instance, avec les memes codes : le
+controle `scripts/parity/routes.py` appelle les 418 chemins annonces par
+l openapi.yaml amont sur les deux instances, avec de vraies valeurs dans les
+variables de chemin, et compare les codes de reponse. Les routes que
+l instance ne sert pas repondent 404 des deux cotes.
 
 | Domaine | Routes |
 |---|---|
-| Authentification | login, logout, me, session, register, users (+ modification, suppression, reinitialisation), OIDC |
+| Authentification | login, logout, me, session, register, change-password, users (+ modification, suppression, reinitialisation), MFA (inscription, verification, desactivation, reinitialisation), OIDC |
 | Outils | 303 chemins du catalogue, plus les routes JSON (qr-generate, barcode-generate, html-to-image) |
 | Jobs | suivi, progression, annulation, telechargement, apercus |
 | Fichiers | envoi, resultat enregistre, liste, metadonnees et chaine de versions, telechargement unitaire et par lot (ZIP), vignette, suppression par lot |
@@ -592,9 +602,16 @@ l ombre de beautify).
    authentification, resolution de l'outil, type de contenu, pack de
    fonctions, lecture du corps — ainsi que le statut, le message et le
    champ details de chaque reponse.
-3. **Parite du schema** : les tables et colonnes du port Rust correspondent
+4. **Surface de routes** : les 418 chemins annonces par l openapi.yaml amont
+   sont appeles sur les deux instances (scripts/parity/routes.py) et leurs
+   codes de reponse sont compares.
+5. **Parite du schema** : les tables et colonnes du port Rust correspondent
    au schema de production.
-4. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
+6. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
+
+Les controles sont rejouables d un coup par `scripts/verify.sh`, qui sort en
+erreur des qu un cas s ecarte : le harnais compte ses verdicts et renvoie 1
+si l un d eux n est pas OK.
 
 
 

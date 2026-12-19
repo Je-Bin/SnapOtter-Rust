@@ -26,6 +26,7 @@ scrypt = { version = "0.11", default-features = false, features = ["std"] }
 sha2 = "0.10"
 hmac = "0.12"
 hex = "0.4"
+futures-core = "0.3"
 base64 = "0.22"
 rand = "0.8"
 mime_guess = "2"
