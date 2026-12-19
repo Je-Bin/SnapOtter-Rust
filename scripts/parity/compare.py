@@ -955,6 +955,9 @@ def main():
     compare_tool("image", "strip-metadata", {}, jpg_sample, "image/strip-metadata")
     compare_tool("image", "histogram", {}, jpg_sample, "image/histogram")
     compare_tool("image", "ocr", {"language": "auto"}, jpg_sample, "image/ocr")
+    compare_tool("image", "compare", {}, [jpg_sample, jpg_sample], "image/compare")
+    compare_tool("image", "sprite-sheet", {"columns": 2, "padding": 4},
+                 [jpg_sample, jpg_sample], "image/sprite-sheet")
     compare_tool("pdf", "ocr-pdf", {"language": "auto"}, pdf_sample, "pdf/ocr-pdf")
     compare_tool("pdf", "pdf-to-text", {}, pdf_sample, "pdf/pdf-to-text")
     compare_tool("pdf", "pdf-metadata", {"title": "Rapport", "author": "SnapOtter"},

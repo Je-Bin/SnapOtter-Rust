@@ -12,6 +12,7 @@ pub mod files_ops;
 pub mod data_ops;
 pub mod image_analysis;
 pub mod image_extra;
+pub mod image_extra2;
 pub mod image_family;
 pub mod image_filters;
 pub mod image_ops2;
@@ -248,6 +249,10 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils image multi-fichiers.
+        "compare" => Some(Arc::new(image_extra2::Compare)),
+        "bulk-rename" => Some(Arc::new(image_extra2::BulkRename)),
+        "sprite-sheet" => Some(Arc::new(image_extra2::SpriteSheet)),
         // Outils de donnees et de metadonnees.
         "split-csv" => Some(Arc::new(data_extra::SplitCsv)),
         "pdf-to-text" => Some(Arc::new(data_extra::PdfToText)),
