@@ -22,7 +22,7 @@ fn zip_output(filename: &str, data: Vec<u8>) -> Result<ToolOutcome, ToolError> {
 }
 
 /// Convertit une couleur hexadecimale en composantes RVB.
-fn hex_to_rgb(hex: &str) -> (u8, u8, u8) {
+pub fn hex_to_rgb(hex: &str) -> (u8, u8, u8) {
     let cleaned = hex.trim_start_matches('#');
     let parse = |start: usize| -> u8 {
         u8::from_str_radix(&cleaned[start..start + 2], 16).unwrap_or(0)

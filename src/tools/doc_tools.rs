@@ -55,7 +55,7 @@ fn pandoc_binary() -> Option<String> {
 }
 
 /// Convertit un document avec LibreOffice et rend le fichier produit.
-fn convert_with_libreoffice(
+pub fn convert_with_libreoffice(
     input: &Path,
     out_dir: &Path,
     target: &str,
@@ -108,7 +108,7 @@ fn convert_with_libreoffice(
 }
 
 /// Convertit un fichier avec pandoc.
-fn convert_with_pandoc(
+pub fn convert_with_pandoc(
     input: &Path,
     output: &Path,
     extra: &[String],

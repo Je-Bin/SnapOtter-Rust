@@ -21,6 +21,7 @@ pub mod image_ops2;
 pub mod image_ops3;
 pub mod media_extra;
 pub mod media_more;
+pub mod misc_tools;
 pub mod media_ops;
 pub mod ocr;
 pub mod media_ops2;
@@ -251,6 +252,13 @@ pub fn base_handler(id: &str) -> Option<Arc<dyn ToolHandler>> {
         "watermark-image" => Some(Arc::new(image_analysis::WatermarkImage)),
         "image-to-base64" => Some(Arc::new(image_analysis::ImageToBase64)),
         "aspect-ratio-calculator" => Some(Arc::new(image_analysis::AspectRatioCalculator)),
+        // Outils restants.
+        "edit-metadata" => Some(Arc::new(misc_tools::EditMetadata)),
+        "convert-presentation" => Some(Arc::new(misc_tools::ConvertPresentation)),
+        "to-epub" => Some(Arc::new(misc_tools::ToEpub)),
+        "epub-convert" => Some(Arc::new(misc_tools::EpubConvert)),
+        "stabilize-video" => Some(Arc::new(misc_tools::StabilizeVideo)),
+        "stitch" => Some(Arc::new(misc_tools::Stitch)),
         // Outils de documents (LibreOffice + pandoc).
         "word-to-pdf" => Some(Arc::new(doc_tools::WordToPdf)),
         "excel-to-pdf" => Some(Arc::new(doc_tools::ExcelToPdf)),

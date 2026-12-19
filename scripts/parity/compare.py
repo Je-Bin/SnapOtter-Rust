@@ -977,6 +977,16 @@ def main():
     compare_tool("files", "markdown-to-docx", {}, md_sample, "files/markdown-to-docx")
     compare_tool("files", "markdown-to-pdf", {}, md_sample, "files/markdown-to-pdf")
     compare_tool("files", "html-to-pdf", {}, html_sample, "files/html-to-pdf")
+    epub_sample = {"name": "sample.epub", "data": open("/tmp/snaptest/sample.epub", "rb").read(),
+                   "type": "application/epub+zip"}
+    compare_tool("files", "epub-convert", {"format": "html"}, epub_sample, "files/epub-convert")
+    compare_tool("files", "to-epub", {}, md_sample, "files/to-epub")
+    compare_tool("image", "edit-metadata", {"title": "Rapport", "artist": "SnapOtter"},
+                 jpg_sample, "image/edit-metadata")
+    compare_tool("video", "stabilize-video", {"smoothing": 15}, video_sample,
+                 "video/stabilize-video")
+    compare_tool("image", "stitch", {"direction": "horizontal", "gap": 8},
+                 [jpg_sample, jpg_sample], "image/stitch")
     compare_json_tool("/api/v1/tools/files/proportion-calculator",
                       {"a": 2, "b": 3, "c": 4, "mode": "direct"},
                       "files/proportion-calculator")
