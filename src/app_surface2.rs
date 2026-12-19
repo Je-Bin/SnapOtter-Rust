@@ -604,11 +604,47 @@ pub async fn admin_backup_status(State(state): State<AppState>, headers: HeaderM
         .into_response())
 }
 
-/// POST /api/v1/feedback : recoit un avis (stocke en base d'evenements).
-pub async fn feedback(State(state): State<AppState>, Json(body): Json<Value>) -> Result<Response, ApiError> {
-    let _ = state;
-    let _ = body;
-    Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
+/// Les sources de retour possibles, comme l amont.
+const FEEDBACK_SOURCES: [&str; 6] = [
+    "global",
+    "tool_result",
+    "failed_job",
+    "admin_installer",
+    "search_miss",
+    "onboarding",
+];
+
+/// POST /api/v1/feedback : recoit un avis (stocke en base d evenements).
+///
+/// La source est obligatoire, et la reponse dit si l avis a ete transmis
+/// quelque part : sans collecte active, il ne part pas.
+pub async fn feedback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    let _user = require_user(&state, &headers)?;
+    let message = match body.get("source").and_then(|value| value.as_str()) {
+        None => Some("Required".to_string()),
+        Some(value) if FEEDBACK_SOURCES.contains(&value) => None,
+        Some(value) => Some(format!(
+            "Invalid enum value. Expected 'global' | 'tool_result' | 'failed_job' | 'admin_installer' | 'search_miss' | 'onboarding', received '{value}'"
+        )),
+    };
+    if let Some(message) = message {
+        let mut error = ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "Invalid feedback payload",
+        );
+        error.extra.insert(
+            "details".to_string(),
+            json!([{ "path": "source", "message": message }]),
+        );
+        return Err(error);
+    }
+    // Sans collecte active, l avis ne part nulle part : le port le dit.
+    Ok((StatusCode::OK, Json(json!({ "ok": true, "accepted": false }))).into_response())
 }
 
 /// POST /api/v1/fetch-urls : telecharge des URL et les depose dans la
