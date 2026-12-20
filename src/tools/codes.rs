@@ -280,6 +280,13 @@ impl ToolHandler for BarcodeGenerate {
             .find(|(name, _)| *name == kind)
             .map(|(_, zint)| (*zint).to_string())
             .unwrap_or_else(|| "CODE128".to_string());
+        // L ITF-14 attend treize chiffres et ajoute lui-meme le chiffre de
+        // controle : l amont accepte un quatorzieme chiffre, le port aussi.
+        let text = if kind == "itf14" && text.len() == 14 {
+            text[..13].to_string()
+        } else {
+            text
+        };
 
         if procs::which("zint").is_none() {
             return Err(procs::missing("zint", "this tool"));

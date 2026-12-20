@@ -175,7 +175,7 @@ le tableau ci-dessous les detaille.
 | meme-generator | contours SVG | ImageMagick | **identique** : meme mise en page, meme rendu des lettres |
 | qr-generate | npm qrcode | encodeur Rust (meme algorithme) | **identique** : meme decoupage en segments, meme version, meme masque, meme agrandissement au plus proche voisin ; les pixels sont les memes |
 | smart-crop (sujet, attention) | sharp (libvips) | libvips (binaire `vips`) | **identique** : meme recadrage d attention, pixels compris |
-| barcode-generate | bwip-js | zint, meme geometrie | **symbole identique** (pixels compris) ; la legende est dessinee avec une autre police, sa bande a la meme hauteur |
+| barcode-generate | bwip-js | zint, meme geometrie | **symbole identique** (pixels compris) ; la legende est dessinee avec une autre police, sa bande a la meme hauteur. La data matrix a la meme taille mais un placement different (deux encodages valides) ; le code 39 utilise le codage ASCII complet en amont, que zint n'a pas ; l EAN-13 et l UPC-A ont une zone calme plus large de trois modules |
 | content-aware-resize | caire (build de l amont) | caire 1.6.1 | **ecart de rendu** : le build de caire n est pas publie, la couture est decalee d'un pixel (moyenne 9,4 sur l echantillon, 45,6 sur la photo) |
 
 ### Les animations sont conservees
