@@ -139,9 +139,12 @@ pub async fn get_preferences(
 pub async fn put_preferences(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    axum::Json(body): axum::Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
     let user = require_user(&state, &headers)?;
+    // L amont lit le corps sans exiger de type de contenu : un corps vide
+    // vaut un objet vide.
+    let body = crate::api::json_body_or_empty(&body)?;
     let Some(entries) = body.as_object() else {
         return Err(ApiError::bad_request("Invalid preferences body"));
     };
@@ -215,12 +218,15 @@ pub async fn get_settings(
 pub async fn put_settings(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    axum::Json(body): axum::Json<Value>,
+    body: axum::body::Bytes,
 ) -> Result<axum::response::Response, ApiError> {
     let user = require_user(&state, &headers)?;
     if !permissions::role_has(&user.role, "settings:write") {
         return Err(ApiError::forbidden("Insufficient permissions"));
     }
+    // L amont lit le corps sans exiger de type de contenu : un corps vide
+    // vaut un objet vide.
+    let body = crate::api::json_body_or_empty(&body)?;
     let Some(entries) = body.as_object() else {
         return Err(ApiError::new(
             axum::http::StatusCode::BAD_REQUEST,

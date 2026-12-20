@@ -20,7 +20,7 @@ contre l'amont par le harnais (`scripts/parity/`).
 | Outils | **303** en service (image 114, video 63, audio 57, pdf 37, fichiers 32) ; 320 au HEAD GitHub |
 | API | 461 chemins documentes dans openapi.yaml (+ 23 variantes i18n) |
 | Image Docker | 8,28 Go |
-| RAM mesuree | 411,9 Mio / 1,17 Gio (conteneur complet, IA inactive) |
+| RAM mesuree | 897–915,6 Mio / 1,17 Gio (conteneur complet, IA inactive) |
 | Schema | 11 tables + enum job_status (pg_dump du 19/12/2026) |
 
 ## 2. Cible
@@ -149,8 +149,8 @@ points par pouce), comme en amont.
 
 ### Ecarts connus (mesures par le harnais)
 
-Le harnais compare 213 cas (code HTTP, cles de reponse, fichier produit)
-entre l instance en service et le port : **les 213 sont identiques**, fichier
+Le harnais compare 222 cas (code HTTP, cles de reponse, fichier produit)
+entre l instance en service et le port : **les 222 sont identiques**, fichier
 produit compris : les sorties PNG sont comparees pixel par pixel, les
 sorties JPEG, video et PDF par leur structure. Aucun cas ne diverge sur
 le contrat HTTP. Quatre cas gardent un ecart de rendu sous le seuil du
@@ -470,10 +470,18 @@ service n en sert qu une partie : les routes SAML repondent 404, et
 de reference.
 
 Le port sert les memes routes que l instance, avec les memes codes : le
-controle `scripts/parity/routes.py` appelle les 418 chemins annonces par
-l openapi.yaml amont sur les deux instances, avec de vraies valeurs dans les
-variables de chemin, et compare les codes de reponse. Les routes que
+controle `scripts/parity/routes.py` appelle sur les deux instances les 443
+couples (methode, chemin) annonces par l openapi.yaml amont — chaque chemin
+avec toutes ses methodes, pas seulement la premiere —, avec de vraies valeurs
+dans les variables de chemin, et compare les codes de reponse. Les routes que
 l instance ne sert pas repondent 404 des deux cotes.
+
+Relever toutes les methodes a change le resultat : la version precedente ne
+testait que la premiere methode de chaque chemin, et laissait donc passer
+vingt et une routes absentes du port (les methodes d ecriture des equipes et
+des roles, celles de l edition entreprise, et les six routes SCIM
+supplementaires). Elles sont desormais servies, avec le meme code que
+l amont.
 
 | Domaine | Routes |
 |---|---|
@@ -487,15 +495,31 @@ l instance ne sert pas repondent 404 des deux cotes.
 | Administration | metriques, usage, version, niveau de journalisation, packs IA (disk-usage, installation, desinstallation, reinitialisation, import), sante, migrations, bundle de support, mise a jour |
 | Comptes | roles, equipes, cles d API, journal d audit |
 | Modeles de memes | manifeste, images, vignettes, polices |
-| Edition entreprise | routes reservees aux administrateurs (webhooks, export de la configuration, export et purge des comptes et des equipes, audit), SCIM (jeton SCIM emis et revoque) |
+| Edition entreprise | routes reservees aux administrateurs (webhooks, export de la configuration, export et purge des comptes et des equipes, audit, liste blanche d adresses, gel legal, SIEM), SCIM (jeton emis et revoque, protocole entierement garde) |
 
 Les routes d administration et d edition entreprise exigent les pleins
 pouvoirs d administrateur, comme l amont : elles repondent 403
-"Full administrator authority required" a un compte ordinaire. Le jeton SCIM
-s emet et se revoque (POST et DELETE sur
-`/api/v1/enterprise/scim/token`, le jeton n etant conserve que par son
-empreinte) ; le protocole SCIM lui-meme reste un talon : les routes SCIM
-repondent 401 plutot que de servir les ressources.
+"Full administrator authority required" a un compte ordinaire.
+
+**Le jeton SCIM est verifie comme l amont.** Les routes SCIM
+(`/api/v1/scim/v2/Users`, `/Users/{id}`, `/Groups`, `/Groups/{id}`, toutes
+methodes) passent par la meme chaine de controles que l amont : un en-tete
+`Authorization` qui ne commence pas par `Bearer ` donne 401 `Bearer token
+required` ; un jeton qui n a pas la forme `so_scim_v2_` suivi de 64 caracteres
+hexadecimaux donne 401 `Invalid token` ; l absence de hash stocke donne 401
+`SCIM not configured` ; un hash qui ne correspond pas donne 401 `Invalid
+token`. Le champ `status` de l enveloppe SCIM est un nombre, comme en amont.
+Les trois documents de decouverte (`ServiceProviderConfig`, `Schemas`,
+`ResourceTypes`) restent publics et sont servis a l identique.
+
+**La provision SCIM est refusee, comme sur l instance en service.** L amont
+deploye est l edition OSS : sans licence d entreprise, il refuse le
+provisionnement avec 403 `SCIM provisioning requires an enterprise license
+with the scim feature`. Le port fait de meme : l emission et la revocation du
+jeton (`/api/v1/enterprise/scim/token`) renvoient la meme enveloppe 403, et
+un jeton valide mene a la meme refusal. La chaine complete a ete comparee sur
+les deux instances avec le meme hash de test : les reponses sont identiques,
+jeu et nettoyage compris.
 
 Les deux instances sont comparees avec le **meme role** des deux cotes (le
 compte de parite, ordinaire des deux cotes) : comparer l amont avec un compte
@@ -611,14 +635,14 @@ l ombre de beautify).
    est envoyee a l'amont et au port Rust ; on compare le code HTTP, les cles
    de la reponse et le fichier produit (dimensions, format, difference
    pixel moyenne).
-3. **Contrat du pretraitement** : 41 requetes jouees sur les deux instances
+3. **Contrat du pretraitement** : 54 requetes jouees sur les deux instances
    (scripts/parity/contract_matrix.py) verifient l'ordre de traitement —
    authentification, resolution de l'outil, type de contenu, pack de
    fonctions, lecture du corps — ainsi que le statut, le message et le
    champ details de chaque reponse.
-4. **Surface de routes** : les 418 chemins annonces par l openapi.yaml amont
-   sont appeles sur les deux instances (scripts/parity/routes.py) et leurs
-   codes de reponse sont compares.
+4. **Surface de routes** : les 443 couples (methode, chemin) annonces par
+   l openapi.yaml amont sont appeles sur les deux instances
+   (scripts/parity/routes.py) et leurs codes de reponse sont compares.
 5. **Parite du schema** : les tables et colonnes du port Rust correspondent
    au schema de production.
 6. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
@@ -658,7 +682,7 @@ redimensionnement, la rotation, le flou et l ombre de beautify).
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
 | Image Docker | 8,28 Go | **2,85 Go** |
-| Memoire au repos | 843–852 Mio (`docker stats`) | **12,6 Mio** (RSS du processus) ; 5,6 à 46,8 Mio sur `docker stats`, selon la page cache |
+| Memoire au repos | 897–915,6 Mio (`docker stats`) | **13,2 Mio** (RSS du processus) ; 35,7 à 36,7 Mio sur `docker stats`, selon la page cache |
 | Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 

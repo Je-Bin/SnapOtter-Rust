@@ -567,19 +567,38 @@ pub async fn admin_log_level(State(state): State<AppState>, headers: HeaderMap) 
 }
 
 /// POST /api/v1/admin/log-level : change le niveau de journalisation.
+///
+/// L amont verifie la permission avant de lire le corps, et refuse une valeur
+/// hors de la liste avec un 400.
 pub async fn set_admin_log_level(
     State(state): State<AppState>,
-    Json(body): Json<Value>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let _ = state;
+    require_admin(&state, &headers)?;
+    let body = crate::api::json_body_or_empty(&body)?;
     let level = body
         .get("level")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| ApiError::bad_request("Invalid level"))?;
-    if !["trace", "debug", "info", "warn", "error"].contains(&level) {
-        return Err(ApiError::bad_request("Invalid level"));
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| invalid_log_level())?;
+    if !["fatal", "error", "warn", "info", "debug", "trace", "silent"].contains(&level) {
+        return Err(invalid_log_level());
     }
     Ok((StatusCode::OK, Json(json!({ "level": level }))).into_response())
+}
+
+/// Niveau de journalisation refuse : le message et le detail sont ceux de
+/// l amont.
+fn invalid_log_level() -> ApiError {
+    let mut error = ApiError::new(
+        StatusCode::BAD_REQUEST,
+        "VALIDATION_ERROR",
+        "Invalid log level",
+    );
+    error.details = Some(
+        "level: Invalid enum value. Expected 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'".to_string(),
+    );
+    error
 }
 
 /// GET /api/v1/admin/latest-release : la derniere version publiee (hors ligne).
@@ -589,17 +608,6 @@ pub async fn admin_latest_release(State(state): State<AppState>, headers: Header
     Ok((
         StatusCode::OK,
         Json(json!({ "tag": null, "url": null, "current": env!("CARGO_PKG_VERSION") })),
-    )
-        .into_response())
-}
-
-/// GET /api/v1/admin/backup-status : l'etat des sauvegardes.
-pub async fn admin_backup_status(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
-    let _ = state;
-    Ok((
-        StatusCode::OK,
-        Json(json!({ "configured": false, "lastBackup": null })),
     )
         .into_response())
 }

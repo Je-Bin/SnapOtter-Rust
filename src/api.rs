@@ -786,8 +786,14 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/pipeline/tools"), get(crate::app_surface2::pipeline_tools))
         .route(&format!("{base}/api/v1/pipeline/execute"), post(crate::app_surface2::pipeline_execute))
         .route(&format!("{base}/api/v1/pipeline/batch"), post(crate::app_surface2::pipeline_batch))
-        .route(&format!("{base}/api/v1/roles"), get(crate::app_surface3::list_roles_admin))
-        .route(&format!("{base}/api/v1/teams"), get(crate::app_surface3::list_teams_admin))
+        .route(
+            &format!("{base}/api/v1/roles"),
+            get(crate::app_surface3::list_roles_admin).post(crate::app_surface4::roles_create),
+        )
+        .route(
+            &format!("{base}/api/v1/teams"),
+            get(crate::app_surface3::list_teams_admin).post(crate::app_surface4::teams_create),
+        )
         // Documentation de l'API, outils populaires, pipelines enregistres,
         // administration et edition entreprise.
         .route(&format!("{base}/api/v1/tools/popular"), get(crate::app_surface3::popular_tools))
@@ -816,11 +822,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             &format!("{base}/api/v1/roles/{{id}}"),
-            put(crate::app_surface3::admin_guard),
+            put(crate::app_surface3::admin_guard).delete(crate::app_surface4::roles_delete),
         )
         .route(
             &format!("{base}/api/v1/teams/{{id}}"),
-            put(crate::app_surface3::admin_guard),
+            put(crate::app_surface3::admin_guard).delete(crate::app_surface4::teams_delete),
         )
         .route(
             &format!("{base}/api/v1/enterprise/scim/token"),
@@ -841,7 +847,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             &format!("{base}/api/v1/enterprise/webhooks/{{index}}"),
-            put(crate::app_surface3::admin_guard),
+            put(crate::app_surface3::admin_guard)
+                .delete(crate::app_surface4::enterprise_webhooks_delete),
         )
         .route(
             &format!("{base}/api/v1/enterprise/webhooks/{{index}}/test"),
@@ -874,20 +881,50 @@ pub fn router(state: AppState) -> Router {
             post(crate::app_surface3::admin_feature_uninstall)
                 .delete(crate::app_surface3::admin_feature_uninstall),
         )
-        .route(&format!("{base}/api/v1/enterprise/webhooks"), get(crate::app_surface3::enterprise_guard))
-        .route(&format!("{base}/api/v1/enterprise/legal-hold"), get(crate::app_surface3::enterprise_guard))
-        .route(&format!("{base}/api/v1/enterprise/ip-allowlist"), get(crate::app_surface3::enterprise_guard))
-        .route(&format!("{base}/api/v1/enterprise/siem/config"), get(crate::app_surface3::enterprise_guard))
-        .route(&format!("{base}/api/v1/scim/v2/Users"), get(crate::app_surface3::scim_guard))
+        .route(
+            &format!("{base}/api/v1/enterprise/webhooks"),
+            get(crate::app_surface3::enterprise_guard)
+                .post(crate::app_surface4::enterprise_webhooks_create),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/legal-hold"),
+            get(crate::app_surface3::enterprise_guard)
+                .put(crate::app_surface4::enterprise_legal_hold_put),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/ip-allowlist"),
+            get(crate::app_surface3::enterprise_guard)
+                .put(crate::app_surface4::enterprise_ip_allowlist_put),
+        )
+        .route(
+            &format!("{base}/api/v1/enterprise/siem/config"),
+            get(crate::app_surface3::enterprise_guard)
+                .put(crate::app_surface4::enterprise_siem_config_put),
+        )
+        // SCIM : toutes les methodes passe par la meme garde, qui verifie le
+        // jeton comme en amont.
+        .route(
+            &format!("{base}/api/v1/scim/v2/Users"),
+            get(crate::app_surface3::scim_guard).post(crate::app_surface3::scim_guard),
+        )
         .route(
             &format!("{base}/api/v1/scim/v2/Users/{{id}}"),
-            get(crate::app_surface3::scim_guard),
+            get(crate::app_surface3::scim_guard)
+                .put(crate::app_surface3::scim_guard)
+                .patch(crate::app_surface3::scim_guard)
+                .delete(crate::app_surface3::scim_guard),
         )
         .route(
             &format!("{base}/api/v1/scim/v2/Groups/{{id}}"),
-            get(crate::app_surface3::scim_guard),
+            get(crate::app_surface3::scim_guard)
+                .put(crate::app_surface3::scim_guard)
+                .patch(crate::app_surface3::scim_guard)
+                .delete(crate::app_surface3::scim_guard),
         )
-        .route(&format!("{base}/api/v1/scim/v2/Groups"), get(crate::app_surface3::scim_guard))
+        .route(
+            &format!("{base}/api/v1/scim/v2/Groups"),
+            get(crate::app_surface3::scim_guard).post(crate::app_surface3::scim_guard),
+        )
         .route(&format!("{base}/api/v1/scim/v2/ServiceProviderConfig"), get(crate::app_surface3::scim_service_provider))
         .route(&format!("{base}/api/v1/scim/v2/Schemas"), get(crate::app_surface3::scim_schemas))
         .route(&format!("{base}/api/v1/scim/v2/ResourceTypes"), get(crate::app_surface3::scim_resource_types))
@@ -899,7 +936,11 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/api/v1/admin/log-level"), get(crate::app_surface2::admin_log_level))
         .route(&format!("{base}/api/v1/admin/log-level"), post(crate::app_surface2::set_admin_log_level))
         .route(&format!("{base}/api/v1/admin/latest-release"), get(crate::app_surface2::admin_latest_release))
-        .route(&format!("{base}/api/v1/admin/backup-status"), get(crate::app_surface2::admin_backup_status))
+        .route(
+            &format!("{base}/api/v1/admin/backup-status"),
+            get(crate::app_surface4::admin_backup_status_get)
+                .post(crate::app_surface4::admin_backup_status_post),
+        )
         .route(&format!("{base}/api/v1/feedback"), post(crate::app_surface2::feedback))
         .route(&format!("{base}/api/v1/fetch-urls"), post(crate::app_surface2::fetch_urls))
         .route(&format!("{base}/api/v1/preview"), post(crate::app_surface2::preview))

@@ -9,6 +9,7 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
+use std::time::Duration;
 
 use crate::api::{parse_json_body, session_token, ApiError, AppState};
 use crate::auth::{self, AuthUser};
@@ -43,6 +44,14 @@ const SCIM_SERVICE_PROVIDER: &str = include_str!("../assets/scim_service_provide
 const SCIM_SCHEMAS: &str = include_str!("../assets/scim_schemas.json");
 /// Types de ressources SCIM.
 const SCIM_RESOURCE_TYPES: &str = include_str!("../assets/scim_resource_types.json");
+/// Prefixe des jetons SCIM emis par l amont.
+const SCIM_TOKEN_PREFIX: &str = "so_scim_v2_";
+/// Refus de la porte enterprise : le provisionnement SCIM exige une licence
+/// d entreprise, absente de l edition OSS comme sur l amont deploye.
+const SCIM_LICENSE_REFUSAL: &str =
+    "SCIM provisioning requires an enterprise license with the scim feature";
+/// Plafond de debit SCIM : 1000 requetes par minute et par jeton.
+const SCIM_RATE_LIMIT: u32 = 1000;
 
 /// Exige un utilisateur connecte.
 fn require_user(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
@@ -461,6 +470,11 @@ pub async fn create_scim_token(
             "Full administrator authority required",
         ));
     }
+    // Porte enterprise : sans licence SCIM, l amont refuse l emission du
+    // jeton, comme le refuse sur l instance deployee.
+    if !scim_licensed() {
+        return Ok(scim_error(403, SCIM_LICENSE_REFUSAL));
+    }
     let mut bytes = [0u8; 32];
     {
         use rand::RngCore;
@@ -497,22 +511,110 @@ pub async fn revoke_scim_token(
             "Full administrator authority required",
         ));
     }
+    // Porte enterprise : sans licence SCIM, l amont refuse la revocation.
+    if !scim_licensed() {
+        return Ok(scim_error(403, SCIM_LICENSE_REFUSAL));
+    }
     let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
     let _ = conn.execute("DELETE FROM settings WHERE key = 'scim_token_hash'", []);
-    Ok((StatusCode::OK, Json(json!({ "ok": true }))).into_response())
+    // L amont repond 204, sans corps.
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Garde des routes SCIM : l'authentification se fait par jeton SCIM.
-pub async fn scim_guard() -> Response {
+/// Cette edition est l'edition OSS : la provision SCIM exige une licence
+/// d'entreprise, absente ici comme sur l'amont deploye.
+fn scim_licensed() -> bool {
+    false
+}
+
+/// Erreur SCIM, au format RFC 7644 : { schemas, detail, status }.
+///
+/// Le statut est un nombre, comme en amont.
+fn scim_error(status: u16, detail: &str) -> Response {
     (
-        StatusCode::UNAUTHORIZED,
+        StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         Json(json!({
             "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"],
-            "detail": "Invalid token",
-            "status": "401",
+            "detail": detail,
+            "status": status,
         })),
     )
         .into_response()
+}
+
+/// Le jeton est-il au format emis par l amont : le prefixe suivi de 64
+/// caracteres hexadecimaux minuscules ?
+fn is_scim_token(token: &str) -> bool {
+    match token.strip_prefix(SCIM_TOKEN_PREFIX) {
+        Some(suffix) => {
+            suffix.len() == 64
+                && suffix
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        }
+        None => false,
+    }
+}
+
+/// Verifie le jeton SCIM porte par l en-tete Authorization.
+///
+/// La chaine de controles est celle de l amont : format de l en-tete, format
+/// du jeton, presence du hash stocke, puis verification du hash. Renvoie le
+/// hash stocke quand le jeton est valide, ou la reponse d erreur a renvoyer.
+fn verify_scim_token(state: &AppState, headers: &HeaderMap) -> Result<String, Response> {
+    let raw = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let Some(token) = raw.strip_prefix("Bearer ") else {
+        return Err(scim_error(401, "Bearer token required"));
+    };
+    if !is_scim_token(token) {
+        return Err(scim_error(401, "Invalid token"));
+    }
+    let stored = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| scim_error(500, "Internal server error"))?;
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = 'scim_token_hash'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
+    };
+    let Some(hash) = stored else {
+        return Err(scim_error(401, "SCIM not configured"));
+    };
+    if !auth::verify_password(token, &hash) {
+        return Err(scim_error(401, "Invalid token"));
+    }
+    Ok(hash)
+}
+
+/// Garde des routes SCIM : l'authentification se fait par jeton SCIM.
+///
+/// Le jeton est verifie comme en amont ; la porte enterprise refuse ensuite
+/// le provisionnement, faute de licence.
+pub async fn scim_guard(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let hash = match verify_scim_token(&state, &headers) {
+        Ok(hash) => hash,
+        Err(response) => return response,
+    };
+    // Limite de debit : 1000 requetes par minute et par jeton, comme l amont.
+    let key = format!("scim:{}", &hash[..hash.len().min(16)]);
+    if state
+        .limiter
+        .check(&key, SCIM_RATE_LIMIT, Duration::from_secs(60))
+        .is_none()
+    {
+        return scim_error(429, "SCIM rate limit exceeded (1000 req/min)");
+    }
+    scim_error(403, SCIM_LICENSE_REFUSAL)
 }
 
 /// GET /api/v1/settings/{key} : un reglage.

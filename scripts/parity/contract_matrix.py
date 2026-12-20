@@ -82,6 +82,21 @@ CASES = [
     ("envoi /upload, sans jeton", "POST", "/api/v1/upload", b"{}", "application/json", False),
     ("pipeline execute, sans jeton", "POST", "/api/v1/pipeline/execute", b"{}", "application/json", False),
     ("outil JSON, sans jeton", "POST", "/api/v1/tools/image/qr-generate", b"{}", "application/json", False),
+    # Equipes, roles et edition entreprise : la permission est verifiee avant
+    # le corps, comme en amont.
+    ("equipe, sans droit", "POST", "/api/v1/teams", b"{}", "application/json", True),
+    ("equipe, suppression", "DELETE", "/api/v1/teams/00000000-0000-0000-0000-000000000000", None, None, True),
+    ("role, sans droit", "POST", "/api/v1/roles", b"{}", "application/json", True),
+    ("role, suppression", "DELETE", "/api/v1/roles/00000000-0000-0000-0000-000000000000", None, None, True),
+    ("reglages, sans droit", "PUT", "/api/v1/settings", b"{}", "application/json", True),
+    ("preferences", "PUT", "/api/v1/preferences", b"{}", "application/json", True),
+    ("niveau de journal", "POST", "/api/v1/admin/log-level", b"{}", "application/json", True),
+    ("sauvegarde, sans droit", "POST", "/api/v1/admin/backup-status", b"{}", "application/json", True),
+    ("webhook, sans droit", "POST", "/api/v1/enterprise/webhooks", b"{}", "application/json", True),
+    ("webhook, suppression", "DELETE", "/api/v1/enterprise/webhooks/0", None, None, True),
+    ("liste blanche d adresses", "PUT", "/api/v1/enterprise/ip-allowlist", b"{}", "application/json", True),
+    ("gel legal", "PUT", "/api/v1/enterprise/legal-hold", b"{}", "application/json", True),
+    ("configuration SIEM", "PUT", "/api/v1/enterprise/siem/config", b"{}", "application/json", True),
 ]
 
 

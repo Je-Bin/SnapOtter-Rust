@@ -58,21 +58,33 @@ IGNORE = {("POST", "/api/auth/logout")}
 
 
 def routes_of(base, token):
-    """Les chemins et les methodes annonces par l openapi.yaml."""
+    """Les chemins et les methodes annonces par l openapi.yaml.
+
+    Un chemin porte souvent plusieurs methodes : elles sont toutes relevees.
+    Ne retenir que la premiere methode laisserait passer des routes absentes
+    du port - les methodes d ecriture des equipes, des roles et de SCIM, par
+    exemple.
+    """
     status, body, _ = C.call(base, "GET", "/api/v1/openapi.yaml", token=token, raw=True)
     if status != 200:
         return []
     lines = body.decode("utf-8", "replace").split("\n")
     found = []
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if not (stripped.startswith("/") and stripped.endswith(":")):
+    current = None
+    for line in lines:
+        # Un chemin est une cle a deux espaces qui commence par une barre.
+        chemin = re.match(r'^  "?(/[^"\s]+)"?:\s*$', line)
+        if chemin:
+            current = chemin.group(1)
             continue
-        for follow in lines[index + 1:index + 6]:
-            method = re.match(r"^\s{2,4}(get|post|put|patch|delete):", follow)
-            if method:
-                found.append((method.group(1).upper(), stripped[:-1]))
-                break
+        # Une methode est une cle a quatre espaces.
+        methode = re.match(r"^    (get|post|put|patch|delete):\s*$", line)
+        if methode and current:
+            found.append((methode.group(1).upper(), current))
+            continue
+        # Une section de premier niveau ferme le chemin courant.
+        if line and not line[0].isspace():
+            current = None
     return found
 
 

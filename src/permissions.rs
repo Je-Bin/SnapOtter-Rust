@@ -64,6 +64,21 @@ pub fn permissions_for_role(role: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Toutes les permissions connues, tous roles integres confondus.
+///
+/// La creation d un role n accepte que ces permissions : la liste est donc
+/// la reference partagee entre la validation et le refus "Invalid
+/// permissions".
+pub fn all_permissions() -> Vec<String> {
+    let mut list: Vec<String> = role_permissions()
+        .values()
+        .flat_map(|list| list.iter().map(|permission| permission.to_string()))
+        .collect();
+    list.sort();
+    list.dedup();
+    list
+}
+
 /// Le role detient-il la permission ?
 pub fn role_has(role: &str, permission: &str) -> bool {
     role_permissions()

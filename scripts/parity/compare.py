@@ -542,6 +542,36 @@ def compare_get(path, label, compare_values=True, ignore_paths=(), sort_list=Non
 
 
 
+def compare_scim(path, label, authorization=None):
+    """Compare une route SCIM : l'authentification y passe par un jeton SCIM.
+
+    L en-tete Authorization est impose, ou absent : la chaine de controles du
+    jeton (en-tete, format, configuration, hash) est ainsi comparee des deux
+    cotes.
+    """
+    results = {}
+    for name, base in (("amont", UPSTREAM), ("rust", RUST)):
+        headers = {}
+        if authorization is not None:
+            headers["Authorization"] = authorization
+        request = urllib.request.Request(base + path, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                results[name] = {"status": response.status, "corps": json.loads(response.read())}
+        except urllib.error.HTTPError as err:
+            try:
+                results[name] = {"status": err.code, "corps": json.loads(err.read())}
+            except Exception:
+                results[name] = {"status": err.code, "corps": {}}
+        except Exception as err:
+            results[name] = {"status": 0, "corps": {"_error": str(err)}}
+    identique = results["amont"] == results["rust"]
+    verdict = "OK" if identique else "ECART"
+    print("[%s] %-28s %s" % (verdict, label,
+                             json.dumps(results, ensure_ascii=False)[:220]))
+    return note(verdict)
+
+
 def compare_text(path, label):
     """Compare une route qui rend du texte brut (documentation)."""
     bodies = {}
@@ -1261,6 +1291,21 @@ def main():
                 ignore_paths=("requestId",))
     compare_get("/api/v1/enterprise/webhooks", "enterprise/webhooks",
                 ignore_paths=("requestId",))
+    # SCIM : le jeton se verifie comme en amont, et les trois documents de
+    # decouverte restent publics.
+    compare_scim("/api/v1/scim/v2/Users", "scim sans jeton")
+    compare_scim("/api/v1/scim/v2/Users", "scim jeton mal forme", "Bearer abc")
+    compare_scim("/api/v1/scim/v2/Users", "scim jeton de session",
+                 "Bearer " + (os.environ.get("SNAP_RUST_USER_TOKEN") or ""))
+    compare_scim("/api/v1/scim/v2/Users", "scim jeton inconnu",
+                 "Bearer so_scim_v2_" + "0" * 64)
+    compare_scim("/api/v1/scim/v2/Users/abc", "scim utilisateur par id",
+                 "Bearer so_scim_v2_" + "0" * 64)
+    compare_scim("/api/v1/scim/v2/Groups", "scim groupes",
+                 "Bearer so_scim_v2_" + "0" * 64)
+    compare_get("/api/v1/scim/v2/ServiceProviderConfig", "scim ServiceProviderConfig")
+    compare_get("/api/v1/scim/v2/Schemas", "scim Schemas")
+    compare_get("/api/v1/scim/v2/ResourceTypes", "scim ResourceTypes")
     compare_text("/llms.txt", "llms.txt")
     compare_text("/api/v1/openapi.yaml", "openapi.yaml")
     # Surface applicative : routes GET comparees entre l'amont et le port.
