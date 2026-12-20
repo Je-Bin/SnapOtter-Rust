@@ -234,6 +234,79 @@ pub fn video_content_type(ext: &str) -> &'static str {
     }
 }
 
+/// Sortie audio reencodee : extension, type MIME et arguments d encodage,
+/// d apres l extension de la source, comme l amont (AUDIO_OUTPUTS).
+///
+/// L amont ne se contente pas du conteneur : un WAV reste du PCM, un FLAC
+/// reste du FLAC, et les sources non reencodables retombent sur le MP3.
+pub fn audio_output_for_source(
+    ext: &str,
+    info: &MediaInfo,
+) -> Result<(String, &'static str, Vec<String>), ToolError> {
+    let lower = ext.to_ascii_lowercase();
+    let (out_ext, content_type, args) = match lower.as_str() {
+        ".wav" => (
+            ".wav",
+            "audio/wav",
+            vec!["-c:a".to_string(), wav_pcm_codec(info).to_string()],
+        ),
+        ".ogg" => {
+            let encoder = resolve_encoder("vorbis")?;
+            (
+                ".ogg",
+                "audio/ogg",
+                vec!["-c:a".into(), encoder, "-q:a".into(), "6".into()],
+            )
+        }
+        ".opus" => {
+            let encoder = resolve_encoder("opus")?;
+            (
+                ".opus",
+                "audio/opus",
+                vec!["-c:a".into(), encoder, "-b:a".into(), "128k".into()],
+            )
+        }
+        ".flac" => (".flac", "audio/flac", vec!["-c:a".into(), "flac".into()]),
+        ".m4a" => (
+            ".m4a",
+            "audio/mp4",
+            vec!["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()],
+        ),
+        ".aac" => (
+            ".m4a",
+            "audio/mp4",
+            vec!["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()],
+        ),
+        ".aiff" | ".aif" => {
+            // L'AIFF est en PCM big-endian : la profondeur du WAV, en version be.
+            let codec = wav_pcm_codec(info).replace("le", "be");
+            (
+                if lower == ".aif" { ".aif" } else { ".aiff" },
+                "audio/aiff",
+                vec!["-c:a".into(), codec],
+            )
+        }
+        _ => {
+            let encoder = resolve_encoder("mp3")?;
+            (
+                ".mp3",
+                "audio/mpeg",
+                vec!["-c:a".into(), encoder, "-b:a".into(), "192k".into()],
+            )
+        }
+    };
+    Ok((out_ext.to_string(), content_type, args))
+}
+
+/// Arguments d encodage audio pour une source audio : le codec suit la
+/// source, comme l amont (un WAV reste du PCM, un FLAC du FLAC).
+pub fn audio_encode_args_for_audio_source(
+    ext: &str,
+    info: &MediaInfo,
+) -> Result<Vec<String>, ToolError> {
+    Ok(audio_output_for_source(ext, info)?.2)
+}
+
 /// Type MIME d'un audio, par extension.
 pub fn audio_content_type(ext: &str) -> &'static str {
     match ext.to_ascii_lowercase().as_str() {
@@ -744,7 +817,10 @@ impl ToolHandler for VolumeAdjust {
         let base = base_name(&input.filename);
         let orig_ext = extension_of(&input.filename);
         let in_path = stage_input(ctx, 0, &input.filename, &input.data)?;
-        let out_name = format!("{base}_volume{orig_ext}");
+        // La resolution de la source est conservee, comme l amont.
+        let info = probe_media(&in_path).unwrap_or_default();
+        let (out_ext, content_type, encode_args) = audio_output_for_source(&orig_ext, &info)?;
+        let out_name = format!("{base}_volume{out_ext}");
         let out_path = ctx.scratch_dir.join("media").join(&out_name);
 
         let mut args = vec![
@@ -753,10 +829,10 @@ impl ToolHandler for VolumeAdjust {
             "-af".to_string(),
             format!("volume={gain}dB"),
         ];
-        args.extend(audio_encode_args_for_container(&orig_ext)?);
+        args.extend(encode_args);
         args.push(out_path.to_string_lossy().into_owned());
         run_ffmpeg(&args)?;
-        media_output(&out_name, audio_content_type(&orig_ext), &out_path)
+        media_output(&out_name, content_type, &out_path)
     }
 }
 

@@ -164,14 +164,17 @@ impl ToolHandler for SmartCrop {
             } else {
                 image::DynamicImage::ImageRgba8(cropped)
             };
+            // La sortie garde le format de l entree, comme l amont.
+            let (format, extension, content_type) =
+                format_de_sortie(&input.data);
             let data = super::image_ops2::encode(
                 &image::DynamicImage::ImageRgba8(result.to_rgba8()),
-                image::ImageFormat::Png,
+                format,
                 None,
             )?;
             return Ok(ToolOutcome::File(ToolOutput {
-                filename: format!("{base}_smartcrop.png"),
-                content_type: "image/png".to_string(),
+                filename: format!("{base}_smartcrop.{extension}"),
+                content_type: content_type.to_string(),
                 data,
                 warnings: Vec::new(),
                 result: Value::Null,
@@ -180,8 +183,10 @@ impl ToolHandler for SmartCrop {
         }
 
         // Mode "subject" : le recadrage suit la zone la plus interessante.
-        let target_width = width.unwrap_or(source_width as f64);
-        let target_height = height.unwrap_or(source_height as f64);
+        // La cible par defaut est 1080 x 1080, comme l amont, et
+        // l agrandissement est autorise.
+        let target_width = width.unwrap_or(1080.0);
+        let target_height = height.unwrap_or(1080.0);
         if target_width * target_height > MAX_CROP_PIXELS {
             return Err(ToolError::invalid_at(
                 "width",
@@ -220,7 +225,9 @@ impl ToolHandler for SmartCrop {
             "entropy" => "entropy",
             _ => "attention",
         };
-        let resized_path = dir.join("resized.jpg");
+        // L'intermediaire est en PNG : un JPEG perdrait de l'information
+        // avant l'extraction, alors que l'amont travaille en pixels bruts.
+        let resized_path = dir.join("resized.png");
         let output = super::procs::run(
             "vips",
             &[
@@ -247,15 +254,17 @@ impl ToolHandler for SmartCrop {
         let output = super::procs::run(
             "vips",
             &[
-                "extract".to_string(),
+                // L'action s'appelle extract_area depuis libvips 8.10 ;
+                // "extract" n'existe pas et l'appel echoue. Les
+                // coordonnees sont positionnelles : l'option "--left"
+                // n'existe pas.
+                "extract_area".to_string(),
                 resized_path.to_string_lossy().to_string(),
                 final_path.to_string_lossy().to_string(),
+                left.to_string(),
+                top.to_string(),
                 target_width.round().to_string(),
                 target_height.round().to_string(),
-                "--left".to_string(),
-                left.to_string(),
-                "--top".to_string(),
-                top.to_string(),
             ],
             None,
         )?;
@@ -265,15 +274,12 @@ impl ToolHandler for SmartCrop {
                 output.error_line()
             )));
         }
-        let data = std::fs::read(&final_path)
+        // vips ecrit un PNG : il est reencode dans le format de l entree,
+        // que l amont conserve.
+        let extrait = image::open(&final_path)
             .map_err(|e| ToolError::failed(format!("Smart crop failed: {e}")))?;
-        let format = super::image_ops2::detect_format(&input.data);
-        let (extension, content_type) = match format {
-            image::ImageFormat::Jpeg => ("jpg", "image/jpeg"),
-            image::ImageFormat::WebP => ("webp", "image/webp"),
-            image::ImageFormat::Gif => ("gif", "image/gif"),
-            _ => ("png", "image/png"),
-        };
+        let (format, extension, content_type) = format_de_sortie(&input.data);
+        let data = super::image_ops2::encode(&extrait, format, None)?;
         Ok(ToolOutcome::File(ToolOutput {
             filename: format!("{base}_smartcrop.{extension}"),
             content_type: content_type.to_string(),
@@ -282,6 +288,17 @@ impl ToolHandler for SmartCrop {
             result: Value::Null,
             extra_files: Vec::new(),
         }))
+    }
+}
+
+/// Le format de sortie, l extension et le type MIME, comme l amont :
+/// la sortie garde le format de l entree (le PNG pour ce que l amont ne
+/// reecrit pas).
+fn format_de_sortie(source: &[u8]) -> (image::ImageFormat, &'static str, &'static str) {
+    match super::image_ops2::detect_format(source) {
+        image::ImageFormat::Jpeg => (image::ImageFormat::Jpeg, "jpg", "image/jpeg"),
+        image::ImageFormat::WebP => (image::ImageFormat::WebP, "webp", "image/webp"),
+        _ => (image::ImageFormat::Png, "png", "image/png"),
     }
 }
 
@@ -377,14 +394,15 @@ impl ToolHandler for ContentAwareResize {
         }
 
         let dir = super::procs::workdir(ctx, "seam");
-        // caire lit du JPEG : l'intermediaire JPEG 95 est plus rapide.
-        let mut jpeg = Vec::new();
+        // caire lit l image telle quelle : un intermediaire JPEG perdrait de
+        // l'information avant la decoupe, et le resultat differe de l amont.
+        let mut png = Vec::new();
         image::DynamicImage::ImageRgba8(image.to_rgba8())
-            .write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .map_err(|e| ToolError::failed(e.to_string()))?;
-        let in_path = dir.join("in.jpg");
+        let in_path = dir.join("in.png");
         let out_path = dir.join("out.png");
-        std::fs::write(&in_path, &jpeg).map_err(|e| ToolError::failed(e.to_string()))?;
+        std::fs::write(&in_path, &png).map_err(|e| ToolError::failed(e.to_string()))?;
 
         let mut args: Vec<String> = vec![
             "-in".to_string(),

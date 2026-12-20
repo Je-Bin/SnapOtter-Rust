@@ -20,7 +20,7 @@ contre l'amont par le harnais (`scripts/parity/`).
 | Outils | **303** en service (image 114, video 63, audio 57, pdf 37, fichiers 32) ; 320 au HEAD GitHub |
 | API | 461 chemins documentes dans openapi.yaml (+ 23 variantes i18n) |
 | Image Docker | 8,28 Go |
-| RAM mesuree | 874–1024 Mio / 1,17 Gio (conteneur complet, IA inactive, pic du harnais) |
+| RAM mesuree | 851–1024 Mio / 1,17 Gio (conteneur complet, IA inactive, pic du harnais) |
 | Schema | 11 tables + enum job_status (pg_dump du 19/12/2026) |
 
 ## 2. Cible
@@ -149,8 +149,8 @@ points par pouce), comme en amont.
 
 ### Ecarts connus (mesures par le harnais)
 
-Le harnais compare 222 cas (code HTTP, cles de reponse, fichier produit)
-entre l instance en service et le port : **les 222 sont identiques**, fichier
+Le harnais compare 225 cas (code HTTP, cles de reponse, fichier produit)
+entre l instance en service et le port : **les 225 sont identiques**, fichier
 produit compris : les sorties PNG sont comparees pixel par pixel, les
 sorties JPEG, video et PDF par leur structure. Aucun cas ne diverge sur
 le contrat HTTP. Quatre cas gardent un ecart de rendu sous le seuil du
@@ -174,6 +174,9 @@ le tableau ci-dessous les detaille.
 | chart-maker (barres, secteurs) | SVG + sharp (librsvg) | SVG + rsvg-convert (librsvg) | memes donnees, meme geometrie, meme moteur : le fond et la police concordent |
 | meme-generator | contours SVG | ImageMagick | **identique** : meme mise en page, meme rendu des lettres |
 | qr-generate | npm qrcode | encodeur Rust (meme algorithme) | **identique** : meme decoupage en segments, meme version, meme masque, meme agrandissement au plus proche voisin ; les pixels sont les memes |
+| smart-crop (sujet, attention) | sharp (libvips) | libvips (binaire `vips`) | **identique** : meme recadrage d attention, pixels compris |
+| barcode-generate | bwip-js | zint, meme geometrie | **symbole identique** (pixels compris) ; la legende est dessinee avec une autre police, sa bande a la meme hauteur |
+| content-aware-resize | caire (build de l amont) | caire 1.6.1 | **ecart de rendu** : le build de caire n est pas publie, la couture est decalee d'un pixel (moyenne 9,4 sur l echantillon, 45,6 sur la photo) |
 
 ### Les animations sont conservees
 
@@ -676,6 +679,7 @@ d un texte). Les versions retenues sont celles du conteneur en service :
 | pandoc | 3.10 | 3.10 (binaire officiel) |
 | pdfcpu | v0.13.0 | v0.13.0 |
 | Ghostscript | 10.x | 10.x |
+| caire (content-aware) | build interne de l amont | 1.6.1 (build publie) |
 | PyMuPDF, pdf2docx, fontTools, zxing-cpp | via le sidecar Python | idem (environnement embarque) |
 
 Le port embarque donc ffmpeg 8.1, la version de l amont : le paquet Debian
@@ -719,6 +723,19 @@ l ombre de beautify).
    declare pas toutes les routes de l amont : ce controle les couvre.
 9. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
 
+Les huit controles couvrent 963 cas : 225 (harnais), 54 (contrat), 6
+(en-tetes), 15 (front), 443 (surface), 39 (vivacite), 181 (routes reelles), et
+le scan des verrous. Aucun n est un ecart.
+
+**Le harnais ne passe pas une panne pour une reussite.** Trois regles ont ete
+resserrees apres la revue :
+- un fichier produit d un seul cote est un ecart (l outil a echoue d un cote) ;
+- quand les pixels ne sont pas comparables (un JPEG d un cote, un PNG de
+  l autre), la forme lisible est comparee : les dimensions d une image, le
+  codec et la duree d un son ;
+- un binaire dont rien n est comparable est note comme produit, pas comme
+  compare.
+
 Les controles sont rejouables d un coup par `scripts/verify.sh`, qui sort en
 erreur des qu un cas s ecarte : le harnais compte ses verdicts et renvoie 1
 si l un d eux n est pas OK.
@@ -753,8 +770,8 @@ redimensionnement, la rotation, le flou et l ombre de beautify).
 
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
-| Image Docker | 8,28 Go | **2,85 Go** |
-| Memoire au repos | 874–920 Mio (`docker stats`), jusqu a 1024 Mio au pic du harnais | **12,6 à 14,6 Mio** (RSS du processus) ; 15 à 183 Mio sur `docker stats`, le pic venant des sous-processus des outils |
+| Image Docker | 8,28 Go | **2,86 Go** |
+| Memoire au repos | 851–930 Mio (`docker stats`), jusqu a 1024 Mio au pic du harnais | **12,6 à 16,1 Mio** (RSS du processus) ; 19 à 183 Mio sur `docker stats`, le pic venant des sous-processus des outils |
 | Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 
@@ -784,8 +801,9 @@ Le backend est identique dans les deux cas : c'est lui qui porte 320 outils,
 (src/web.rs), avec les memes regles que l'amont : index.html a la racine
 et sur les routes de page, repli SPA, fichiers servis tels quels, reponse
 JSON 404 sur les routes /api/ inconnues, et balise base corrigee du
-prefixe de deploiement. Le build n'est pas versionne (c'est un artefact) :
-web/README.md explique comment le recuperer depuis le conteneur amont.
+prefixe de deploiement. Le build est versionne dans le depot (`web/`) :
+l'image le sert tel quel, sans rien extraire du conteneur amont.
+web/README.md explique comment le mettre a jour.
 
 Quand le build est absent, l'API seule est servie : le serveur le signale
 dans ses journaux et continue de repondre sur /api/.

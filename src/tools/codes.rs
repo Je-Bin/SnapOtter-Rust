@@ -20,6 +20,13 @@ use super::{ToolContext, ToolError, ToolHandler, ToolOutcome, ToolOutput, ToolRe
 /// d'erreur (comme l'amont).
 const QR_CAPACITY: [(&str, usize); 4] = [("L", 2953), ("M", 2331), ("Q", 1663), ("H", 1273)];
 
+/// La hauteur de la legende, en pixels, pour chaque echelle.
+///
+/// Elle est mesuree sur l amont : la police de bwip-js ne donne pas une
+/// hauteur multiple exacte de l echelle (23 pixels a l echelle 3, 46 a
+/// l echelle 6), et le symbole doit garder la meme taille totale.
+const HAUTEUR_LEGENDE: [u32; 9] = [0, 8, 16, 23, 31, 40, 46, 55, 63];
+
 /// Correspondance entre les types amont et ceux de zint.
 const BARCODE_TYPES: [(&str, &str); 6] = [
     ("code128", "CODE128"),
@@ -285,13 +292,40 @@ impl ToolHandler for BarcodeGenerate {
             format!("--data={text}"),
             format!("--scale={scale}"),
             "--bg=FFFFFF".to_string(),
-            format!("--output={}", out_path.to_string_lossy()),
         ];
-        if !include_text {
+        // Les codes 1D : l'amont (bwip-js) dessine un module d'un pixel par
+        // echelle et un symbole de 72 modules de haut. zint dessine un module
+        // de deux pixels : on lui impose la meme geometrie, et la legende
+        // est dessinee ensuite (zint ne l'ecrit pas a cette densite).
+        let unidimensional = kind != "datamatrix";
+        if unidimensional {
+            // Le module de l amont fait un pixel par echelle, et son symbole
+            // mesure 72 modules de haut ; zint dessine un module de deux
+            // pixels et une hauteur de 50 modules. Sa X-dimension est fixee
+            // pour retrouver la meme densite, et sa hauteur est reglee sur
+            // celle de bwip-js.
+            args.push(format!("--scalexdimdp={:.4}", 0.0882 * scale as f64));
+            // zint n'accepte qu sept decimales sur la hauteur.
+            args.push(format!("--height={:.4}", 72.0 + 1.0 / scale as f64));
+        }
+        if !include_text || unidimensional {
             args.push("--notext".to_string());
         }
+        args.push(format!("--output={}", out_path.to_string_lossy()));
         let result = procs::run("zint", &args, None)?;
-        let data = std::fs::read(&out_path).ok();
+        // La legende des codes 1D, rendue comme les autres dessins du port.
+        let mut hauteur_legende = 0u32;
+        if unidimensional && include_text {
+            hauteur_legende = HAUTEUR_LEGENDE[scale.clamp(1, 8) as usize];
+        }
+        let data = if hauteur_legende > 0 {
+            match legende_code_barres(&dir, &out_path, &text, hauteur_legende) {
+                Ok(combined) => Some(combined),
+                Err(_) => std::fs::read(&out_path).ok(),
+            }
+        } else {
+            std::fs::read(&out_path).ok()
+        };
         let _ = std::fs::remove_dir_all(&dir);
         match data {
             Some(data) if !data.is_empty() => Ok(ToolOutcome::File(ToolOutput {
@@ -308,6 +342,87 @@ impl ToolHandler for BarcodeGenerate {
             ))),
         }
     }
+}
+
+/// Ajoute la legende d'un code-barres 1D sous le symbole.
+///
+/// L'amont ecrit la legende avec bwip-js, qui utilise une police
+/// vectorielle : la police n est pas la meme ici, mais la bande reservee a
+/// la legende a la meme hauteur, et le rendu passe par librsvg comme les
+/// autres dessins du port.
+fn legende_code_barres(
+    dir: &std::path::Path,
+    symbole: &std::path::Path,
+    text: &str,
+    hauteur: u32,
+) -> Result<Vec<u8>, String> {
+    let symbole_image = image::open(symbole).map_err(|e| e.to_string())?;
+    let largeur = symbole_image.width();
+    let hauteur_symbole = symbole_image.height();
+    let echelle = (hauteur as f64 / 8.0).max(1.0);
+    let taille_police = (8.0 * echelle).round().max(6.0);
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{largeur}\" height=\"{hauteur}\">\
+<rect width=\"{largeur}\" height=\"{hauteur}\" fill=\"#ffffff\"/>\
+<text x=\"{milieu}\" y=\"{base}\" font-family=\"DejaVu Sans\" font-size=\"{taille}\" \
+text-anchor=\"middle\" fill=\"#000000\">{texte}</text></svg>",
+        largeur = largeur,
+        hauteur = hauteur,
+        milieu = largeur / 2,
+        base = (hauteur as f64 - 1.0).max(taille_police),
+        taille = taille_police,
+        texte = echapper_xml(text),
+    );
+    let svg_path = dir.join("legende.svg");
+    let legende_path = dir.join("legende.png");
+    std::fs::write(&svg_path, svg.as_bytes()).map_err(|e| e.to_string())?;
+    let output = super::procs::run(
+        "rsvg-convert",
+        &[
+            "-o".to_string(),
+            legende_path.to_string_lossy().into_owned(),
+            svg_path.to_string_lossy().into_owned(),
+        ],
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    if output.status != 0 {
+        return Err(output.error_line());
+    }
+    let legende = image::open(&legende_path).map_err(|e| e.to_string())?.to_rgba8();
+    let mut canvas = RgbaImage::from_pixel(
+        largeur,
+        hauteur_symbole + hauteur,
+        image::Rgba([255, 255, 255, 255]),
+    );
+    image::imageops::overlay(&mut canvas, &symbole_image.to_rgba8(), 0, 0);
+    image::imageops::overlay(
+        &mut canvas,
+        &legende,
+        0,
+        hauteur_symbole as i64,
+    );
+    let mut sortie = std::io::Cursor::new(Vec::new());
+    canvas
+        .write_to(&mut sortie, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(sortie.into_inner())
+}
+
+/// Echappe les caracteres XML d'un texte.
+fn echapper_xml(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for caractere in text.chars() {
+        match caractere {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            autre => out.push(autre),
+        }
+    }
+    out
 }
 
 /// Outil barcode-read : lit les codes-barres d'une image et renvoie la liste

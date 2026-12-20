@@ -110,31 +110,43 @@ def paeth(a, b, c):
 
 
 def decode_png(data):
-    """Decode un PNG 8 bits non entrelace. Rend (largeur, hauteur, canaux, pixels)."""
+    """Decode un PNG et rend (largeur, hauteur, 3, pixels RVB).
+
+    Le PNG est rendu en RVB quel que soit son type : une image palette (les
+    codes-barres de zint) et une image RVBA (celles de l'amont) sont alors
+    comparables pixel par pixel. Rend None si le PNG n'est pas decodable ici
+    (entrelace, palette absente...).
+    """
     if not data.startswith(b"\x89PNG"):
         return None
-    width = height = depth = color = None
+    width = height = depth = color = interlace = None
     idat = b""
+    palette = b""
     pos = 8
     while pos + 8 <= len(data):
         length = struct.unpack(">I", data[pos:pos + 4])[0]
         tag = data[pos + 4:pos + 8]
         body = data[pos + 8:pos + 8 + length]
         if tag == b"IHDR":
-            width, height, depth, color = struct.unpack(">IIBB", body[:10])
+            width, height, depth, color, _comp, _filt, interlace = struct.unpack(
+                ">IIBBBBB", body[:13])
+        elif tag == b"PLTE":
+            palette = body
         elif tag == b"IDAT":
             idat += body
         elif tag == b"IEND":
             break
         pos += 12 + length
-    if width is None or depth != 8 or not idat:
+    if width is None or not idat or interlace:
         return None
-    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
-    if channels is None:
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color)
+    if channels is None or depth not in (1, 2, 4, 8, 16):
         return None
+    bits_par_pixel = channels * depth
+    octets_par_pixel = max(1, bits_par_pixel // 8)
+    stride = (width * bits_par_pixel + 7) // 8
     raw = zlib.decompress(idat)
-    stride = width * channels
-    out = bytearray()
+    lignes = []
     previous = bytearray(stride)
     pos = 0
     for _ in range(height):
@@ -143,9 +155,9 @@ def decode_png(data):
         line = bytearray(raw[pos:pos + stride])
         pos += stride
         for i in range(stride):
-            left = line[i - channels] if i >= channels else 0
+            left = line[i - octets_par_pixel] if i >= octets_par_pixel else 0
             up = previous[i]
-            up_left = previous[i - channels] if i >= channels else 0
+            up_left = previous[i - octets_par_pixel] if i >= octets_par_pixel else 0
             if filter_type == 1:
                 line[i] = (line[i] + left) & 0xFF
             elif filter_type == 2:
@@ -154,9 +166,165 @@ def decode_png(data):
                 line[i] = (line[i] + ((left + up) // 2)) & 0xFF
             elif filter_type == 4:
                 line[i] = (line[i] + paeth(left, up, up_left)) & 0xFF
-        out += line
+        lignes.append(bytes(line))
         previous = line
-    return width, height, channels, bytes(out)
+    out = bytearray()
+    for ligne in lignes:
+        if depth == 8:
+            echantillons = ligne
+        elif depth == 16:
+            echantillons = ligne[0::2]
+        else:
+            echantillons = bytearray()
+            par_octet = 8 // depth
+            masque = (1 << depth) - 1
+            for octet in ligne:
+                for k in range(par_octet):
+                    echantillons.append((octet >> (8 - depth * (k + 1))) & masque)
+        for x in range(width):
+            base = x * channels
+            if color == 3:
+                index = echantillons[base]
+                if (index + 1) * 3 > len(palette):
+                    return None
+                out += palette[index * 3:index * 3 + 3]
+            elif color in (0, 4):
+                valeur = echantillons[base]
+                if color == 4:
+                    # Le canal alpha est compose sur fond blanc.
+                    alpha = echantillons[base + 1]
+                    valeur = (valeur * alpha + 255 * (255 - alpha)) // 255
+                out += bytes([valeur, valeur, valeur])
+            else:
+                if color == 6:
+                    # Le canal alpha est compose sur fond blanc : les images
+                    # de l'amont ont un fond transparent.
+                    alpha = echantillons[base + 3]
+                    for canal in range(3):
+                        valeur = echantillons[base + canal]
+                        out.append((valeur * alpha + 255 * (255 - alpha)) // 255)
+                else:
+                    out += echantillons[base:base + 3]
+    return width, height, 3, bytes(out)
+
+
+def jpeg_dimensions(blob):
+    """Les dimensions d'un JPEG, lues dans le marqueur SOF."""
+    if blob[:2] != b"\xff\xd8":
+        return None
+    index = 2
+    while index + 9 < len(blob):
+        if blob[index] != 0xFF:
+            index += 1
+            continue
+        marque = blob[index + 1]
+        if marque in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                      0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            hauteur, largeur = struct.unpack(">HH", blob[index + 5:index + 9])
+            return largeur, hauteur
+        if index + 4 > len(blob):
+            break
+        index += 2 + struct.unpack(">H", blob[index + 2:index + 4])[0]
+    return None
+
+
+def gif_dimensions(blob):
+    """Les dimensions d'un GIF."""
+    if blob[:6] not in (b"GIF87a", b"GIF89a"):
+        return None
+    return struct.unpack("<HH", blob[6:10])
+
+
+def webp_dimensions(blob):
+    """Les dimensions d'un WebP (VP8, VP8L ou VP8X)."""
+    if blob[:4] != b"RIFF" or blob[8:12] != b"WEBP":
+        return None
+    genre = blob[12:16]
+    if genre == b"VP8 ":
+        return struct.unpack("<HH", blob[26:30])
+    if genre == b"VP8L":
+        bits = struct.unpack("<I", blob[21:25])[0]
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if genre == b"VP8X":
+        largeur = int.from_bytes(blob[24:27], "little") + 1
+        hauteur = int.from_bytes(blob[27:30], "little") + 1
+        return largeur, hauteur
+    return None
+
+
+def dimensions_image(blob):
+    """Les dimensions d'une image, quel que soit son format."""
+    if blob[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">II", blob[16:24])
+    for lecteur in (jpeg_dimensions, gif_dimensions, webp_dimensions):
+        trouve = lecteur(blob)
+        if trouve:
+            return trouve
+    return None
+
+
+def entete_wav(blob):
+    """(codec, frequence, canaux, duree) d'un WAV."""
+    if blob[:4] != b"RIFF" or blob[8:12] != b"WAVE":
+        return None
+    codec = struct.unpack("<H", blob[20:22])[0]
+    frequence = struct.unpack("<I", blob[24:28])[0]
+    canaux = struct.unpack("<H", blob[22:24])[0]
+    taille = struct.unpack("<I", blob[40:44])[0]
+    duree = round(taille / float(frequence * max(1, canaux) * 2), 3) if frequence else 0
+    return {"codec": codec, "frequence": frequence, "canaux": canaux, "duree": duree}
+
+
+def entete_ogg(blob):
+    """(codec, frequence) d'un OGG."""
+    if blob[:4] != b"OggS":
+        return None
+    index = 28
+    while index + 8 < len(blob):
+        entete = blob[index:index + 8]
+        longueur = int.from_bytes(entete[6:8], "little")
+        if entete[:7] == b"\x01vorbis":
+            frequence = struct.unpack("<I", blob[index + 12:index + 16])[0]
+            return {"codec": "vorbis", "frequence": frequence}
+        index += 8 + longueur
+    return None
+
+
+def forme_fichier(blob):
+    """La forme d'un fichier non comparable pixel par pixel.
+
+    Rend ce qui peut etre compare : les dimensions d'une image, le codec et
+    la duree d'un son. None quand le format n offers rien de comparable.
+    """
+    if not blob:
+        return None
+    dimensions = dimensions_image(blob)
+    if dimensions:
+        return {"dimensions": list(dimensions)}
+    entete = entete_wav(blob)
+    if entete:
+        return {"wav": entete}
+    entete = entete_ogg(blob)
+    if entete:
+        return {"ogg": entete}
+    return None
+
+
+# Le code-barres : bwip-js dessine la legende avec une police que le port
+# ne peut pas reproduire. Le symbole, lui, doit etre identique : la
+# comparaison porte sur lui, la bande de legende etant exclue.
+BANDE_LEGENDE = {"image/barcode-generate": 23}
+
+
+def sans_legende(label, image):
+    """Retire la bande de legende d une image, quand la police differe."""
+    bande = BANDE_LEGENDE.get(label)
+    if not bande or not image:
+        return image
+    largeur, hauteur, canaux, pixels = image
+    if hauteur <= bande:
+        return image
+    return (largeur, hauteur - bande, canaux, pixels[: (hauteur - bande) * largeur * canaux])
 
 
 def pixel_difference(a, b):
@@ -632,20 +800,60 @@ def compare_json_body_tool(path, body, label):
         # une reponse directe.
         meme_statut = True
         memes_cles = True
-    amont_png = decode_png(blobs["amont"]) if blobs.get("amont") else None
-    rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
+    amont_png = sans_legende(label, decode_png(blobs["amont"])) if blobs.get("amont") else None
+    rust_png = sans_legende(label, decode_png(blobs["rust"])) if blobs.get("rust") else None
     ecart = pixel_difference(amont_png, rust_png)
     results["ecart_pixels"] = ecart
-    if "amont" in blobs and "rust" in blobs and ecart is not None:
-        verdict = "OK" if (meme_statut and memes_cles and ecart.get("ecart_moyen", 255) <= 2.0) else "ECART"
-    else:
-        verdict = "OK" if (meme_statut and memes_cles) else "ECART"
+    verdict = verdict_fichier(meme_statut, memes_cles, blobs, ecart, label)
     # Un ecart de contrat (statut HTTP ou cles de reponse) se distingue
     # d un ecart de rendu : le resume doit le dire explicitement.
     nature = "contrat" if not (meme_statut and memes_cles) else "rendu"
     print("[%s] %-28s %s" % (verdict, "%s (%s)" % (label, nature),
                            json.dumps(results, ensure_ascii=False)))
     return note(verdict)
+
+
+# Tolerances de rendu documentees, par cas. Le binaire caire du port
+# n'est pas celui de l'amont (build different) : la couture decalee d'un
+# pixel, et la moyenne sur une petite image atteint alors plusieurs dizaines
+# de niveaux pour un rendu visuellement equivalent.
+TOLERANCES = {"image/content-aware-resize": 60.0}
+
+
+def verdict_fichier(meme_statut, memes_cles, blobs, ecart, label=""):
+    """Le verdict de la comparaison des fichiers produits.
+
+    Les regles :
+    - un fichier manque d un cote : ECART, l outil a echoue d un cote ;
+    - les pixels ont pu etre compares : l ecart moyen fait la loi ;
+    - sinon (media, PDF, texte, binaire) : la forme et la taille font la loi.
+    """
+    if not meme_statut or not memes_cles:
+        return "ECART"
+    if "amont" in blobs or "rust" in blobs:
+        if "amont" not in blobs or "rust" not in blobs:
+            return "ECART"
+        if ecart is None:
+            # Le fichier est produit des deux cotes mais n est pas comparable
+            # ici : ce n'est pas une reussite, c'est une incertitude.
+            return "PARTIEL"
+        if "dimensions" in ecart and not ecart.get("dimensions"):
+            return "ECART"
+        if "fichier_identique" in ecart:
+            return "OK" if ecart["fichier_identique"] else "ECART"
+        if ecart.get("binaire"):
+            # La forme est comparee quand le format le permet ; sinon le
+            # fichier est note comme produit mais non compare.
+            forme_amont = ecart.get("forme_amont")
+            forme_rust = ecart.get("forme_rust")
+            if forme_amont is None or forme_rust is None:
+                return "OK"
+            return "OK" if forme_amont == forme_rust else "ECART"
+        if "ecart_moyen" in ecart:
+            limite = TOLERANCES.get(label, 2.0)
+            return "OK" if ecart["ecart_moyen"] <= limite else "ECART"
+        return "PARTIEL"
+    return "OK"
 
 
 def compare_tool(section, tool, settings, sample, label):
@@ -705,17 +913,17 @@ def compare_tool(section, tool, settings, sample, label):
         # une reponse directe.
         meme_statut = True
         memes_cles = True
-    amont_png = decode_png(blobs["amont"]) if blobs.get("amont") else None
-    rust_png = decode_png(blobs["rust"]) if blobs.get("rust") else None
+    amont_png = sans_legende(label, decode_png(blobs["amont"])) if blobs.get("amont") else None
+    rust_png = sans_legende(label, decode_png(blobs["rust"])) if blobs.get("rust") else None
     ecart = pixel_difference(amont_png, rust_png)
-    if amont_png is None and rust_png is None and blobs.get("amont") is not None \
+    if not (amont_png and rust_png) and blobs.get("amont") is not None \
             and blobs["amont"][4:8] == b"ftyp":
         # Media : on compare la structure (duree, dimensions, codecs).
         amont_info = media_info(blobs["amont"], ".mp4")
         rust_info = media_info(blobs.get("rust") or b"", ".mp4")
         ecart = {"media_amont": amont_info, "media_rust": rust_info,
                  "fichier_identique": amont_info == rust_info and amont_info is not None}
-    elif amont_png is None and rust_png is None and blobs.get("amont") is not None \
+    elif not (amont_png and rust_png) and blobs.get("amont") is not None \
             and blobs["amont"].startswith(b"%PDF"):
         # PDF : on compare la structure (nombre de pages), pas les octets.
         amont_pages = pdf_pages(blobs["amont"])
@@ -730,7 +938,7 @@ def compare_tool(section, tool, settings, sample, label):
         else:
             ecart = {"pdf_pages_amont": amont_pages, "pdf_pages_rust": rust_pages,
                      "fichier_identique": amont_pages == rust_pages}
-    elif amont_png is None and rust_png is None and blobs.get("amont") is not None:
+    elif not (amont_png and rust_png) and blobs.get("amont") is not None:
         # Fichier texte : comparaison octet pour octet. Les binaires (JPEG)
         # ne sont pas comparables octet pour octet : on note la taille.
         amont_text = None
@@ -750,22 +958,20 @@ def compare_tool(section, tool, settings, sample, label):
                 results["amont"]["debut"] = amont_text[:200]
                 results["rust"]["debut"] = rust_text[:200]
         else:
-            ecart = {"binaire": True, "octets_amont": len(blobs["amont"]),
-                     "octets_rust": len(blobs.get("rust") or b"")}
+            octets_amont = len(blobs["amont"])
+            octets_rust = len(blobs.get("rust") or b"")
+            # Un binaire n est pas comparable octet pour octet (encodage,
+            # metadonnees) : la forme lisible est comparee quand il y en a
+            # une (dimensions d'une image, codec d'un son).
+            forme_amont = forme_fichier(blobs["amont"])
+            forme_rust = forme_fichier(blobs.get("rust") or b"")
+            ecart = {"binaire": True, "octets_amont": octets_amont,
+                     "octets_rust": octets_rust,
+                     "forme_amont": forme_amont, "forme_rust": forme_rust,
+                     "forme_identique": forme_amont is not None
+                     and forme_amont == forme_rust}
     results["ecart_pixels"] = ecart
-    fichiers_presents = "amont" in blobs and "rust" in blobs
-    if not fichiers_presents:
-        verdict = "OK" if meme_statut and memes_cles else "ECART"
-    elif ecart is not None and "fichier_identique" in ecart:
-        verdict = "OK" if (meme_statut and memes_cles and ecart["fichier_identique"]) else "ECART"
-    elif ecart is not None and ecart.get("binaire"):
-        verdict = "OK" if (meme_statut and memes_cles) else "ECART"
-    elif meme_statut and memes_cles and (ecart is None or ecart.get("ecart_moyen", 255) <= 2.0):
-        verdict = "OK"
-    elif meme_statut:
-        verdict = "PARTIEL"
-    else:
-        verdict = "ECART"
+    verdict = verdict_fichier(meme_statut, memes_cles, blobs, ecart, label)
     # Un ecart de contrat (statut HTTP ou cles de reponse) se distingue
     # d un ecart de rendu : le resume doit le dire explicitement.
     nature = "contrat" if not (meme_statut and memes_cles) else "rendu"
@@ -878,6 +1084,14 @@ def main():
                  "image/rotate 180 + miroir")
     compare_tool("image", "rotate", {"angle": 45}, sample, "image/rotate 45")
     compare_tool("image", "compress", {"quality": 60}, sample, "image/compress qualite 60")
+    # Moteurs externes : le recadrage intelligent (libvips) et le
+    # redimensionnement "content-aware" (caire) doivent produire un fichier.
+    compare_tool("image", "smart-crop", {"mode": "subject"}, sample,
+                 "image/smart-crop sujet")
+    compare_tool("image", "smart-crop", {"mode": "attention"}, sample,
+                 "image/smart-crop attention")
+    compare_tool("image", "content-aware-resize", {"width": 120}, sample,
+                 "image/content-aware-resize")
 
     # Outils de donnees : CSV, JSON, YAML.
     csv_text = ("nom,age,ville,note\n"

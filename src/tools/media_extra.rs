@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use super::media_ops::{
-    audio_content_type, audio_encode_args_for_container, base_name, extension_of, media_output,
-    probe_media, run_ffmpeg, stage_input, video_content_type, video_encode_args_for_container,
+    audio_content_type, audio_encode_args_for_audio_source, audio_encode_args_for_container,
+    base_name, extension_of, media_output, probe_media, run_ffmpeg, stage_input,
+    video_content_type, video_encode_args_for_container,
 };
 use super::schema::{self, Field, FieldKind};
 use super::{ToolContext, ToolError, ToolHandler, ToolOutcome, ToolOutput, ToolResult};
@@ -452,7 +453,12 @@ impl ToolHandler for AudioChannels {
                 args.push("pan=stereo|c0=c1|c1=c0".to_string());
             }
         }
-        args.extend(audio_encode_args_for_container(&extension)?);
+        // La source est un son : le codec de sortie suit la source, comme
+        // l amont (un WAV reste du PCM).
+        args.extend(audio_encode_args_for_audio_source(
+            &extension,
+            &probe_media(&in_path).unwrap_or_default(),
+        )?);
         args.push(out_path.to_string_lossy().into_owned());
         run_ffmpeg(&args)?;
         media_output(&out_name, audio_content_type(&extension), &out_path)
@@ -491,7 +497,12 @@ impl ToolHandler for PitchShift {
             "-af".to_string(),
             format!("rubberband=pitch={ratio},aresample"),
         ];
-        args.extend(audio_encode_args_for_container(&extension)?);
+        // La source est un son : le codec de sortie suit la source, comme
+        // l amont (un WAV reste du PCM).
+        args.extend(audio_encode_args_for_audio_source(
+            &extension,
+            &probe_media(&in_path).unwrap_or_default(),
+        )?);
         args.push(out_path.to_string_lossy().into_owned());
         run_ffmpeg(&args)?;
         media_output(&out_name, audio_content_type(&extension), &out_path)

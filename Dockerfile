@@ -37,12 +37,14 @@ RUN apt-get update \
         fonts-liberation \
         ghostscript \
         imagemagick \
+        libegl1 \
         libvips-tools \
         librsvg2-bin \
         libreoffice-writer \
         libreoffice-calc \
         libreoffice-impress \
         libimage-exiftool-perl \
+        libxkbcommon-x11-0 \
         poppler-utils \
         python3 \
         python3-venv \

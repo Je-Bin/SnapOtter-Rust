@@ -25,3 +25,9 @@ Composants tiers conserves ou remplaces :
 - crate image (MIT / Apache-2.0)
 - libvips (LGPL-2.1+) et librsvg (LGPL-2.1+) : appeles par les binaires
   `vips` et `rsvg-convert` de l image, comme sharp chez l amont
+- caire (MIT), zint (BSD-3), qrencode (BSD-2), ImageMagick (Apache-2.0),
+  Tesseract (Apache-2.0), ffmpeg (LGPL-2.1+), Ghostscript (GPL-3), pandoc
+  (GPL-2+), pdfcpu (MPL-2.0), Poppler (GPL-2+) : les moteurs systeme de
+  l image, comme ceux du conteneur amont
+- PyMuPDF, pdf2docx, fontTools, zxing-cpp, Playwright (Apache-2.0 ou MIT) :
+  l environnement Python embarque, qui remplace le sidecar de l amont

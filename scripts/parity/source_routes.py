@@ -49,12 +49,17 @@ VALEURS = {
 
 
 def login(base):
+    """Le jeton du compte de parite, ou None si l instance est injoignable."""
     data = json.dumps({"username": USER, "password": PASSWORD}).encode()
     request = urllib.request.Request(
         base + "/api/auth/login", data=data,
         headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.loads(response.read()).get("token", "")
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.loads(response.read()).get("token", "")
+    except Exception as error:
+        print("[ECART] %s est injoignable : %s" % (base, error))
+        return None
 
 
 def statut(base, token, methode, chemin):
@@ -91,6 +96,10 @@ def routes_amont():
 def main():
     up_token = login(UP)
     rs_token = login(RS)
+    if not up_token or not rs_token:
+        print()
+        print("routes de l amont (source) : 0 cas, 1 ecart(s)")
+        return 1
     paires = sorted(routes_amont())
     ecarts = 0
     for methode, chemin in paires:
