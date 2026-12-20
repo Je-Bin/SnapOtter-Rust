@@ -121,7 +121,7 @@ RUN curl -fsSL -o /tmp/caire.tar.gz \
 # Celle-ci est celle de l artefact courant ; quand la construction echoue
 # sur l empreinte, scripts/build/refresh_digests.sh la met a jour.
 ARG FFMPEG_VERSION=8.1
-ARG FFMPEG_SHA256=21fba5e84bd4bbbeb522003dd8c4582aa09a237aabed75da39f173355f096508
+ARG FFMPEG_SHA256=4dd231f398ca358149217c64b8e3a0c8c488415f2b8a0dabd53e6e8d3a2f79e8
 RUN curl -fsSL -o /tmp/ffmpeg.tar.xz \
       "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n${FFMPEG_VERSION}-latest-linux64-gpl-${FFMPEG_VERSION}.tar.xz" \
     && echo "${FFMPEG_SHA256}  /tmp/ffmpeg.tar.xz" | sha256sum -c - \
