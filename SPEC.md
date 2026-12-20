@@ -20,7 +20,7 @@ contre l'amont par le harnais (`scripts/parity/`).
 | Outils | **303** en service (image 114, video 63, audio 57, pdf 37, fichiers 32) ; 320 au HEAD GitHub |
 | API | 461 chemins documentes dans openapi.yaml (+ 23 variantes i18n) |
 | Image Docker | 8,28 Go |
-| RAM mesuree | 874–920 Mio / 1,17 Gio (conteneur complet, IA inactive) |
+| RAM mesuree | 874–1024 Mio / 1,17 Gio (conteneur complet, IA inactive, pic du harnais) |
 | Schema | 11 tables + enum job_status (pg_dump du 19/12/2026) |
 
 ## 2. Cible
@@ -713,7 +713,11 @@ l ombre de beautify).
    (scripts/parity/lock_scan.py) : aucune fonction ne doit reprendre le
    verrou de la base qu elle detient deja. C est la forme statique du
    controle de vivacite.
-8. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
+8. **Routes reelles de l amont** : les sources de l amont sont relues
+   (scripts/parity/source_routes.py) et chaque enregistrement litteral de
+   route est appele sur les deux instances (181 cas). L openapi.yaml ne
+   declare pas toutes les routes de l amont : ce controle les couvre.
+9. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
 
 Les controles sont rejouables d un coup par `scripts/verify.sh`, qui sort en
 erreur des qu un cas s ecarte : le harnais compte ses verdicts et renvoie 1
@@ -750,7 +754,7 @@ redimensionnement, la rotation, le flou et l ombre de beautify).
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
 | Image Docker | 8,28 Go | **2,85 Go** |
-| Memoire au repos | 874–920 Mio (`docker stats`) | **12,6 à 16,1 Mio** (RSS du processus) ; 19 à 36 Mio sur `docker stats`, selon la page cache |
+| Memoire au repos | 874–920 Mio (`docker stats`), jusqu a 1024 Mio au pic du harnais | **12,6 à 14,6 Mio** (RSS du processus) ; 15 à 183 Mio sur `docker stats`, le pic venant des sous-processus des outils |
 | Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 

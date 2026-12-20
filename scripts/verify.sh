@@ -54,6 +54,10 @@ echo "=== reprise du verrou de la base (sources) ==="
 python3 scripts/parity/lock_scan.py || etat=1
 
 echo
+echo "=== routes reelles de l amont (sources) ==="
+python3 scripts/parity/source_routes.py || etat=1
+
+echo
 if [ "$etat" -eq 0 ]; then
     echo "tous les controles sont sans ecart"
 else
