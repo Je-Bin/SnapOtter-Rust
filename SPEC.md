@@ -573,6 +573,44 @@ un 303 et celle de Fastify un 302 : les trois redirections du flux OIDC
 de surface compare la reponse immediate et ne suit pas les redirections : sinon
 la connexion OIDC serait comparee par la page du fournisseur d identite.
 
+**L'identite vient du jeton d'identite, comme l'amont.** L'amont lit les
+demandes dans l'`id_token` renvoye par le point d'echange, et non dans
+`userinfo` ; le port fait de meme. Le nom d'utilisateur suit exactement les
+regles de l'amont : la revendication configuree, puis `preferred_username`,
+puis la partie locale du courriel, puis le nom, puis l'identifiant ; ce nom
+est mis en minuscules, les caracteres hors `[a-z0-9_.\-]` sont remplaces,
+les suites de soulignes reduites, les extremites retirees, la longueur bornee
+a 46 caracteres et le minimum a trois. Un nom deja pris recoit le suffixe
+`_2`, `_3`... comme l'amont. Un compte local n'est lie a une identite
+externe que sur un courriel **verifie** par le fournisseur. Les erreurs du
+flux ne renvoient pas une erreur 502 mais la page de connexion, avec les
+codes de l'amont (`oidc_provider_unreachable`, `oidc_auth_failed`,
+`oidc_session_expired`, `oidc_user_not_authorized`), et un rappel deja
+consomme renvoie vers l'application au lieu d'un message d'erreur.
+
+**Une seule divergence technique : la signature du jeton n'est pas
+verifiee.** L'amont passe par `openid-client`, qui verifie la signature de
+l'`id_token` avec les cles publiees par le fournisseur. Le port lit la
+charge utile du jeton : le jeton vient du point d'echange du fournisseur,
+sur TLS, et la verification demanderait une bibliotheque JWT de plus. La
+consequence est bornee : un fournisseur compromis peut presenter une autre
+identite ; un tiers ne peut pas, le jeton ne circulant jamais dans le
+navigateur.
+
+**La connexion peut se faire sans ecran.** `OIDC_FORCE_LOGIN=true` (eteint
+par defaut, donc hors du chemin de parite) renvoie le visiteur vers le
+fournisseur d'identite des qu'aucune session n'est ouverte : le compte du
+fournisseur est alors le seul compte de l'application, et une session
+fournisseur deja ouverte evite tout second mot de passe. La page `/login`
+reste accessible : elle porte le formulaire local, qui sert de repli quand le
+fournisseur ne repond pas. Le chemin demande par le navigateur est conserve
+et rendu apres la connexion.
+
+Le controle `scripts/parity/oidc_flow.py` marche la boucle complete contre
+un faux fournisseur d'identite : page, connexion, PKCE, rappel, session,
+compte cree, nom d'utilisateur, seconde connexion sur le meme compte et
+suffixe pour un nom deja pris.
+
 **Un controle de vivacite** (`scripts/parity/admin_liveness.py`) exerce ces
 routes sur le port, avec le compte administrateur local : chacune doit
 repondre, et l instance doit rester vivante pendant et apres. Ce controle

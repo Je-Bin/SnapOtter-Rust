@@ -44,6 +44,13 @@ pub struct OidcSettings {
     pub default_role: String,
     pub external_url: String,
     pub cookie_secret: String,
+    /// Rediriger vers le fournisseur quand aucune session n'est ouverte.
+    ///
+    /// L'amont sert une page de connexion avec un bouton ; ce mode sert
+    /// l'identite du fournisseur comme unique compte, sans second écran.
+    /// Eteint par defaut : le comportement par defaut reste celui de
+    /// l'amont.
+    pub force_login: bool,
 }
 
 impl OidcSettings {
@@ -65,6 +72,7 @@ impl OidcSettings {
             auto_create: flag("OIDC_AUTO_CREATE_USERS"),
             auto_link: flag("OIDC_AUTO_LINK_USERS"),
             default_role: std::env::var("OIDC_DEFAULT_ROLE").unwrap_or_default(),
+            force_login: flag("OIDC_FORCE_LOGIN"),
             external_url: std::env::var("EXTERNAL_URL").unwrap_or_default().trim().to_string(),
             cookie_secret: std::env::var("COOKIE_SECRET").unwrap_or_default(),
         }
@@ -76,7 +84,6 @@ impl OidcSettings {
 pub struct Discovery {
     pub authorization_endpoint: String,
     pub token_endpoint: String,
-    pub userinfo_endpoint: String,
 }
 
 /// Decouverte du fournisseur, mise en cache comme l'amont.
@@ -112,11 +119,13 @@ async fn discover(settings: &OidcSettings) -> Result<Discovery, String> {
 /// Charge utile du cookie d'etat OIDC.
 #[derive(Debug, Clone, Deserialize)]
 struct StatePayload {
-    #[allow(dead_code)]
     state: String,
     #[allow(dead_code)]
     nonce: String,
     verifier: String,
+    /// Chemin demande par le navigateur, rendu apres la connexion.
+    #[serde(default)]
+    return_to: Option<String>,
 }
 
 /// Signe une valeur de cookie (HMAC-SHA256, comme le signCookie de l'amont).
@@ -183,14 +192,23 @@ fn urlencode(value: &str) -> String {
 }
 
 /// GET /api/auth/oidc/login : redirige vers le fournisseur.
-pub async fn login(State(state): State<AppState>) -> Response {
+pub async fn login(
+    State(state): State<AppState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Response {
     let settings = state.oidc.clone();
     if !settings.enabled {
         return (StatusCode::NOT_FOUND, "OIDC is not enabled").into_response();
     }
     let discovery = match discover(&settings).await {
         Ok(discovery) => discovery,
-        Err(message) => return (StatusCode::BAD_GATEWAY, message).into_response(),
+        // L'amont renvoie vers la page de connexion avec un code d'erreur
+        // quand le fournisseur ne repond pas.
+        Err(message) => {
+            tracing::warn!("decouverte OIDC impossible : {message}");
+            let base = state.cfg.base_path.trim_end_matches('/');
+            return redirection(&format!("{base}/login?error=oidc_provider_unreachable"));
+        }
     };
 
     let state_value = random_token(24);
@@ -216,10 +234,20 @@ pub async fn login(State(state): State<AppState>) -> Response {
         urlencode(&challenge),
     );
 
+    // Le chemin de retour n'est accepte que s'il reste dans l'application :
+    // une URL absolue renverrait le visiteur ailleurs.
+    let return_to = query
+        .get("return_to")
+        .map(|value| value.trim().to_string())
+        .filter(|value| {
+            value.starts_with('/') && !value.starts_with("//") && !value.contains("://")
+        })
+        .filter(|value| !value.contains('\n') && !value.contains('\r'));
     let payload = json!({
         "state": state_value,
         "nonce": nonce,
         "verifier": verifier,
+        "return_to": return_to,
     })
     .to_string();
     let cookie = sign(&payload, &settings.cookie_secret);
@@ -255,12 +283,18 @@ pub async fn callback(
         return redirect("oidc_session_expired");
     }
     let payload_part = cookie.split_once('.').map(|(value, _)| value).unwrap_or(&cookie);
-    let Ok(payload) = serde_json::from_str::<Value>(payload_part) else {
+    let Ok(payload) = serde_json::from_str::<StatePayload>(payload_part) else {
         return redirect("oidc_session_expired");
     };
-    let expected_state = payload.get("state").and_then(|value| value.as_str()).unwrap_or_default();
+    let expected_state = payload.state.as_str();
     if query.get("state").map(|value| value.as_str()) != Some(expected_state) {
         return redirect("oidc_session_expired");
+    }
+    // Un rappel deja consomme renvoie vers l'application, comme l'amont :
+    // le navigateur a deja signe la session, le second passage n'est pas
+    // une erreur.
+    if is_state_consumed(expected_state) {
+        return redirection(&format!("{base}/"));
     }
     if query.contains_key("error") {
         return redirect("oidc_auth_failed");
@@ -268,14 +302,16 @@ pub async fn callback(
     let Some(code) = query.get("code") else {
         return redirect("oidc_session_expired");
     };
-    let verifier = payload
-        .get("verifier")
-        .and_then(|value| value.as_str())
-        .unwrap_or_default();
+    let verifier = payload.verifier.clone();
 
     let discovery = match discover(&settings).await {
         Ok(discovery) => discovery,
-        Err(message) => return (StatusCode::BAD_GATEWAY, message).into_response(),
+        // L'amont renvoie vers la page de connexion avec un code d'erreur
+        // quand le fournisseur ne repond pas, au lieu d'une erreur 502.
+        Err(message) => {
+            tracing::warn!("decouverte OIDC impossible : {message}");
+            return redirect("oidc_provider_unreachable");
+        }
     };
     let redirect_uri = format!(
         "{}/api/auth/oidc/callback",
@@ -296,109 +332,78 @@ pub async fn callback(
         .await;
     let token_response = match token_response {
         Ok(response) if response.status().is_success() => response,
+        // Un code refuse par le fournisseur vient de l'utilisateur (expire,
+        // rejoue) ; une panne ou un refus du client vient du fournisseur.
         Ok(response) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                format!("Echange du code OIDC refuse : HTTP {}", response.status()),
-            )
-                .into_response();
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            tracing::warn!("echange du code OIDC refuse : HTTP {status} {body}");
+            if status == StatusCode::BAD_REQUEST || status == StatusCode::UNAUTHORIZED {
+                return redirect("oidc_auth_failed");
+            }
+            return redirect("oidc_provider_unreachable");
         }
         Err(err) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                format!("Echange du code OIDC impossible : {err}"),
-            )
-                .into_response();
+            tracing::warn!("echange du code OIDC impossible : {err}");
+            return redirect("oidc_provider_unreachable");
         }
     };
     let tokens: Value = match token_response.json().await {
         Ok(value) => value,
         Err(err) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                format!("Reponse du jeton illisible : {err}"),
-            )
-                .into_response();
+            tracing::warn!("reponse du jeton illisible : {err}");
+            return redirect("oidc_auth_failed");
         }
     };
-    let access_token = tokens
-        .get("access_token")
+    // L'amont lit l'identite dans le jeton d'identite, pas dans userinfo :
+    // c'est ce jeton qui porte les memes demandes des deux cotes.
+    let id_token = tokens
+        .get("id_token")
         .and_then(|value| value.as_str())
         .unwrap_or_default();
-    if access_token.is_empty() {
-        return (StatusCode::BAD_GATEWAY, "Jeton d'acces absent").into_response();
+    if id_token.is_empty() {
+        tracing::warn!("le fournisseur n'a pas renvoye de jeton d'identite");
+        return redirect("oidc_auth_failed");
     }
-
-    let userinfo: Value = match client
-        .get(&discovery.userinfo_endpoint)
-        .bearer_auth(access_token)
-        .send()
-        .await
-    {
-        Ok(response) if response.status().is_success() => match response.json().await {
-            Ok(value) => value,
-            Err(err) => {
-                return (
-                    StatusCode::BAD_GATEWAY,
-                    format!("Reponse userinfo illisible : {err}"),
-                )
-                    .into_response();
-            }
-        },
-        Ok(response) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                format!("Lecture userinfo refusee : HTTP {}", response.status()),
-            )
-                .into_response();
-        }
-        Err(err) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                format!("Lecture userinfo impossible : {err}"),
-            )
-                .into_response();
-        }
+    let Some(claims) = decode_claims(id_token) else {
+        tracing::warn!("jeton d'identite illisible");
+        return redirect("oidc_auth_failed");
     };
-
-    let external_id = userinfo
+    let external_id = claims
         .get("sub")
         .and_then(|value| value.as_str())
         .unwrap_or_default()
         .to_string();
     if external_id.is_empty() {
-        return (StatusCode::BAD_GATEWAY, "Identifiant externe absent").into_response();
+        return redirect("oidc_auth_failed");
     }
-    let email = userinfo
+    let email = claims
         .get("email")
         .and_then(|value| value.as_str())
         .map(|text| text.to_string());
-    let claim = if settings.username_claim.is_empty() {
-        "preferred_username"
-    } else {
-        settings.username_claim.as_str()
-    };
-    let username = userinfo
-        .get(claim)
-        .and_then(|value| value.as_str())
-        .map(|text| text.to_string())
-        .or_else(|| {
-            email
-                .as_deref()
-                .map(|mail| mail.split('@').next().unwrap_or(mail).to_string())
-        })
-        .unwrap_or_else(|| format!("user-{}", &external_id[..external_id.len().min(12)]));
+    // L'amont ne lie un compte local que sur un courriel verifie par le
+    // fournisseur.
+    let email_verified = claims
+        .get("email_verified")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let raw_username = derive_username(&claims, &settings.username_claim);
+    let username = sanitize_username(&raw_username);
 
-    let user = match resolve_user(&state, &settings, &external_id, &username, email.as_deref()) {
+    let user = match resolve_user(
+        &state,
+        &settings,
+        &external_id,
+        &username,
+        email.as_deref(),
+        email_verified,
+    ) {
         Ok(Some(user)) => user,
-        Ok(None) => {
-            return (
-                StatusCode::FORBIDDEN,
-                "Aucun utilisateur pour cette identite",
-            )
-                .into_response();
+        Ok(None) => return redirect("oidc_user_not_authorized"),
+        Err(message) => {
+            tracing::error!("resolution de l'utilisateur externe impossible : {message}");
+            return redirect("oidc_auth_failed");
         }
-        Err(message) => return (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
     };
 
     let (token, session_id) = auth::create_session_token();
@@ -409,16 +414,34 @@ pub async fn callback(
             Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
         };
         if let Err(err) = conn.execute(
-            "INSERT INTO sessions (id, user_id, expires_at, created_at, last_activity)
-             VALUES (?1, ?2, ?3, ?4, ?4)",
-            rusqlite::params![session_id, user.id, expires_at, util::now_iso()],
+            "INSERT INTO sessions (id, user_id, expires_at, id_token, created_at, last_activity)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+            rusqlite::params![session_id, user.id, expires_at, id_token, util::now_iso()],
         ) {
             return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
         }
     }
+    // Un rappel de la page de rappel (retour arriere, double clic) doit
+    // renvoyer vers l'application, pas vers un message d'erreur.
+    mark_state_consumed(expected_state);
 
-    let mut response = redirection("/");
-    let cookie = crate::api::session_cookie_value(&state, &token, state.cfg.session_duration_secs());
+    // Le chemin demande par le navigateur est rendu apres la connexion ;
+    // sans lui, le retour se fait a la racine, comme en amont.
+    let return_to = payload
+        .return_to
+        .as_deref()
+        .map(|value| value.trim().to_string())
+        .filter(|value| {
+            value.starts_with('/') && !value.starts_with("//") && !value.contains("://")
+        })
+        .filter(|value| !value.contains('\n') && !value.contains('\r'))
+        .unwrap_or_else(|| format!("{base}/"));
+    let mut response = redirection(&return_to);
+    let mut cookie =
+        crate::api::session_cookie_value(&state, &token, state.cfg.session_duration_secs());
+    if is_secure_request(&headers) {
+        cookie.push_str("; Secure");
+    }
     if let Ok(value) = header::HeaderValue::from_str(&cookie) {
         response.headers_mut().append(header::SET_COOKIE, value);
     }
@@ -432,6 +455,7 @@ fn resolve_user(
     external_id: &str,
     username: &str,
     email: Option<&str>,
+    email_verified: bool,
 ) -> Result<Option<auth::AuthUser>, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let existing: Option<(String, String, String, String, i64)> = conn
@@ -451,6 +475,14 @@ fn resolve_user(
         )
         .ok();
     if let Some((id, username, role, team, must_change)) = existing {
+        // L'amont met a jour le courriel quand le fournisseur en renvoie un
+        // autre que celui enregistre.
+        if let Some(email) = email {
+            let _ = conn.execute(
+                "UPDATE users SET email = ?1, updated_at = ?2 WHERE id = ?3",
+                rusqlite::params![email, util::now_iso(), id],
+            );
+        }
         return Ok(Some(auth::AuthUser {
             id,
             username,
@@ -460,14 +492,17 @@ fn resolve_user(
         }));
     }
 
-    if settings.auto_link {
+    if settings.auto_link && email_verified {
         // Mise en relation par courriel, si un compte local porte le meme
-        // courriel et n'a pas encore d'identite externe.
+        // courriel et n'a pas encore d'identite externe. L'amont ne lie que
+        // sur un courriel verifie par le fournisseur, et prend le plus ancien
+        // compte quand plusieurs portent le meme courriel.
         if let Some(email) = email {
             let by_email: Option<(String, String, String, String, i64)> = conn
                 .query_row(
                     "SELECT id, username, role, team, must_change_password FROM users
-                     WHERE email = ?1 AND external_id IS NULL",
+                     WHERE email = ?1 AND external_id IS NULL
+                     ORDER BY created_at, id LIMIT 1",
                     rusqlite::params![email],
                     |row| {
                         Ok((
@@ -500,23 +535,8 @@ fn resolve_user(
         return Ok(None);
     }
 
-    // Creation : le nom d'utilisateur doit rester unique.
-    let mut candidate = sanitize_username(username);
-    let mut suffix = 1usize;
-    loop {
-        let taken: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM users WHERE username = ?1",
-                rusqlite::params![candidate],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
-        if taken == 0 {
-            break;
-        }
-        suffix += 1;
-        candidate = format!("{}{suffix}", sanitize_username(username));
-    }
+    // Creation : le nom d'utilisateur doit rester unique, comme en amont.
+    let candidate = find_unique_username(&conn, username);
     let id = uuid::Uuid::new_v4().to_string();
     let role = if settings.default_role.is_empty() {
         "user"
@@ -540,22 +560,221 @@ fn resolve_user(
     }))
 }
 
-/// Rend un nom d'utilisateur acceptable.
+/// Rend un nom d'utilisateur acceptable, comme l'amont.
+///
+/// Minuscules, caracteres hors [a-z0-9_.-] remplaces par un souligne, suites
+/// de soulignes reduites a un seul, extremites retirees, longueur bornee a
+/// 46 caracteres et minimum de trois.
 fn sanitize_username(raw: &str) -> String {
-    let cleaned: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let trimmed = cleaned.trim_matches('.').to_string();
-    if trimmed.is_empty() {
-        "utilisateur".to_string()
-    } else {
-        trimmed
+    let mut cleaned = String::with_capacity(raw.len());
+    for ch in raw.to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' || ch == '-' {
+            cleaned.push(ch);
+        } else {
+            cleaned.push('_');
+        }
     }
+    let mut collapsed = String::with_capacity(cleaned.len());
+    let mut previous_underscore = false;
+    for ch in cleaned.chars() {
+        if ch == '_' {
+            if previous_underscore {
+                continue;
+            }
+            previous_underscore = true;
+        } else {
+            previous_underscore = false;
+        }
+        collapsed.push(ch);
+    }
+    let trimmed = collapsed.trim_matches(|c| c == '_' || c == '.' || c == '-');
+    let mut result = if trimmed.len() > 46 {
+        trimmed[..46].to_string()
+    } else {
+        trimmed.to_string()
+    };
+    while result.len() < 3 {
+        result.push('_');
+    }
+    result
+}
+
+/// Trouve un nom d'utilisateur libre, comme l'amont.
+///
+/// Le nom est garde tel quel quand il est libre ; sinon un suffixe _2, _3...
+/// est essaye jusqu'a _1000. Le nom "anonymous" est toujours considere comme
+/// deja pris.
+fn find_unique_username(conn: &rusqlite::Connection, base: &str) -> String {
+    let taken = |candidate: &str| -> bool {
+        conn.query_row(
+            "SELECT count(*) FROM users WHERE username = ?1",
+            rusqlite::params![candidate],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap_or(0)
+            > 0
+    };
+    if !base.eq_ignore_ascii_case("anonymous") && !taken(base) {
+        return base.to_string();
+    }
+    for index in 2..=1000 {
+        let candidate = format!("{base}_{index}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    format!("{base}_{}", chrono::Utc::now().timestamp_millis())
+}
+
+/// Le nom d'utilisateur retenu pour l'identite externe.
+///
+/// Ordre de l'amont : la revendication configuree, puis
+/// `preferred_username`, puis la partie locale du courriel, puis le nom, et
+/// enfin l'identifiant du fournisseur.
+fn derive_username(claims: &Value, claim_key: &str) -> String {
+    let claim = |key: &str| -> Option<&str> {
+        claims
+            .get(key)
+            .and_then(|value| value.as_str())
+            .filter(|text| !text.is_empty())
+    };
+    if !claim_key.is_empty() {
+        if let Some(value) = claim(claim_key) {
+            return value.to_string();
+        }
+    }
+    if claim_key != "preferred_username" {
+        if let Some(value) = claim("preferred_username") {
+            return value.to_string();
+        }
+    }
+    if let Some(email) = claim("email") {
+        if let Some((local, _domain)) = email.split_once('@') {
+            return local.to_string();
+        }
+    }
+    if let Some(name) = claim("name") {
+        return name.to_string();
+    }
+    claim("sub").unwrap_or_default().to_string()
+}
+
+/// Lit les demandes d'un jeton d'identite.
+///
+/// L'amont passe par openid-client, qui verifie la signature du jeton. Le
+/// port lit la charge utile : le jeton vient du point d'echange du
+/// fournisseur, sur TLS.
+fn decode_claims(token: &str) -> Option<Value> {
+    let mut parts = token.split('.');
+    let _header = parts.next()?;
+    let payload = parts.next()?;
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(payload))
+        .ok()?;
+    serde_json::from_slice(&decoded).ok()
+}
+
+/// Les etats deja consommes par une connexion reussie.
+///
+/// L'amont les garde en memoire une minute : un rappel de la page de rappel
+/// doit renvoyer vers l'application, pas vers un message d'erreur.
+fn consumed_states(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static STATES: OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    > = OnceLock::new();
+    STATES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Note un etat comme consomme.
+fn mark_state_consumed(state: &str) {
+    let Ok(mut states) = consumed_states().lock() else {
+        return;
+    };
+    let now = std::time::Instant::now();
+    states.retain(|_, expiry| *expiry > now);
+    states.insert(state.to_string(), now + std::time::Duration::from_secs(60));
+}
+
+/// L'etat a-t-il deja servi a une connexion reussie ?
+fn is_state_consumed(state: &str) -> bool {
+    let Ok(mut states) = consumed_states().lock() else {
+        return false;
+    };
+    match states.get(state) {
+        Some(expiry) if *expiry > std::time::Instant::now() => true,
+        Some(_) => {
+            states.remove(state);
+            false
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Le nom d'utilisateur suit les regles de l'amont.
+    #[test]
+    fn le_nom_d_utilisateur_suit_les_regles_de_l_amont() {
+        assert_eq!(sanitize_username("Benjamin Scheggia"), "benjamin_scheggia");
+        assert_eq!(sanitize_username("__Benjamin__"), "benjamin");
+        assert_eq!(sanitize_username("a"), "a__");
+        assert_eq!(sanitize_username(""), "___");
+        assert_eq!(sanitize_username("-.-ben-.-"), "ben");
+        assert_eq!(sanitize_username(&"x".repeat(60)), "x".repeat(46));
+        assert_eq!(sanitize_username("Jean-Luc"), "jean-luc");
+    }
+
+    /// La revendication configuree prime, puis le reste suit l'amont.
+    #[test]
+    fn le_nom_prefere_suit_l_ordre_de_l_amont() {
+        let claims = serde_json::json!({
+            "sub": "authentik|abc",
+            "preferred_username": "Benjamin",
+            "email": "benjamin@jebin.ch",
+            "name": "Benjamin Scheggia"
+        });
+        assert_eq!(derive_username(&claims, "preferred_username"), "Benjamin");
+        assert_eq!(derive_username(&claims, "name"), "Benjamin Scheggia");
+        assert_eq!(derive_username(&claims, "absente"), "Benjamin");
+        assert_eq!(derive_username(&claims, ""), "Benjamin");
+        let sans_prefere = serde_json::json!({
+            "sub": "authentik|abc",
+            "email": "benjamin@jebin.ch",
+            "name": "Benjamin Scheggia"
+        });
+        assert_eq!(derive_username(&sans_prefere, "preferred_username"), "benjamin");
+        let sans_courriel = serde_json::json!({ "sub": "authentik|abc", "name": "Benjamin" });
+        assert_eq!(derive_username(&sans_courriel, "preferred_username"), "Benjamin");
+        let vide = serde_json::json!({ "sub": "authentik|abc" });
+        assert_eq!(derive_username(&vide, "preferred_username"), "authentik|abc");
+    }
+
+    /// Les demandes sont lues dans la charge utile du jeton.
+    #[test]
+    fn les_demandes_sont_lues_dans_le_jeton() {
+        let claims = serde_json::json!({ "sub": "abc", "email_verified": true });
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&claims).unwrap());
+        let token = format!("eyJhbGciOiJub25lIn0.{payload}.");
+        let decoded = decode_claims(&token).expect("jeton lisible");
+        assert_eq!(decoded.get("sub").and_then(|v| v.as_str()), Some("abc"));
+        assert_eq!(decoded.get("email_verified").and_then(|v| v.as_bool()), Some(true));
+        assert!(decode_claims("pas-un-jeton").is_none());
+    }
+}
+
+/// La requete est-elle servie en HTTPS ?
+///
+/// L'amont se fie a X-Forwarded-Proto pose par le proxy devant
+/// l'application ; le port lit le meme en-tete.
+fn is_secure_request(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.eq_ignore_ascii_case("https"))
+        .unwrap_or(false)
 }

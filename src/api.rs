@@ -1017,7 +1017,12 @@ pub fn router(state: AppState) -> Router {
     // enregistrees plus haut, gardent la priorite.
     let web_root = crate::web::web_dist_dir();
     if crate::web::is_available(&web_root) {
-        if let Some(web) = crate::web::WebDist::load(&web_root, &base) {
+        let web_auth = crate::web::WebAuth {
+            force_login: state.oidc.force_login,
+            oidc_enabled: state.oidc.enabled,
+            db: state.db.clone(),
+        };
+        if let Some(web) = crate::web::WebDist::load(&web_root, &base, web_auth) {
             router = router.fallback_service(web.router());
         }
     } else {

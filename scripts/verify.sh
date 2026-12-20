@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verification complete du portage contre l instance en service.
 #
-# Huit controles : six joues sur les deux instances, un sur le port seul, un
+# Neuf controles : six joues sur les deux instances, deux sur le port seul, un
 # statique sur les sources.
 #   - le harnais de parite (225 cas : code HTTP, cles de reponse, fichier
 #     produit) ;
@@ -12,10 +12,14 @@
 #     l openapi.yaml amont) ;
 #   - les routes reelles de l amont (181 cas, ses sources sont relues).
 #
-# Un sixieme controle est joue sur le port seul : la vivacite des routes
+# Un controle est joue sur le port seul : la vivacite des routes
 # d administration. Le compte administrateur de l amont n est pas accessible,
 # ces routes ne peuvent donc pas etre comparees ; elles sont exercees, et
 # l instance doit rester vivante.
+#
+# Un autre controle joue sur le port seul : la boucle OIDC complete, contre
+# un faux fournisseur d identite (page, connexion, PKCE, rappel, session,
+# compte cree).
 #
 # Les variables attendues sont celles des scripts de scripts/parity :
 #   SNAP_UPSTREAM_URL, SNAP_RUST_URL, SNAP_UPSTREAM_USERNAME,
@@ -58,6 +62,14 @@ python3 scripts/parity/lock_scan.py || etat=1
 echo
 echo "=== routes reelles de l amont (sources) ==="
 python3 scripts/parity/source_routes.py || etat=1
+
+echo
+echo "=== boucle OIDC complete (faux fournisseur d identite) ==="
+if [ -x target/debug/snapotter-rs ] || [ -x target/release/snapotter-rs ]; then
+    python3 scripts/parity/oidc_flow.py || etat=1
+else
+    echo "binaire absent : compilez d abord (cargo build) pour jouer ce controle"
+fi
 
 echo
 if [ "$etat" -eq 0 ]; then
