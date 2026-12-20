@@ -83,6 +83,35 @@ n'est ouverte, sans ecran de connexion intermediaire. Le compte du
 fournisseur devient alors le seul compte de l'application ; la page
 `/login` reste ouverte pour le formulaire local.
 
+## Deploiement de reference
+
+L'instance en service du port tourne dans un LXC Proxmox dedie
+(`LXC-SnapOtter`, Debian 13, Docker) ; le vhost `tools.jebin.ch` est
+protege par l'outpost Authentik et pointe vers le conteneur.
+
+```bash
+# image et donnees
+docker load < snapotter-rs-1.0.0.tar
+mkdir -p /srv/snapotter-data
+
+# conteneur : les donnees de l application sont dans /srv, hors du
+# repertoire Docker, pour etre sauvegardees telles quelles
+docker run -d --name snapotter-rs-prod --restart unless-stopped \
+  -p 192.168.1.26:1349:1349 \
+  -v /srv/snapotter-data:/data \
+  --env-file /etc/snapotter/prod.env \
+  snapotter-rs:1.0.0
+```
+
+Le fichier d'environnement reprend les reglages de l'amont, avec
+`EXTERNAL_URL=https://tools.jebin.ch` (l'URL de rappel OIDC declaree chez
+le fournisseur) et `OIDC_FORCE_LOGIN=true` (le visiteur est renvoye vers
+le fournisseur d'identite, sans second ecran de connexion).
+
+La sauvegarde est un job `vzdump` quotidien vers PBS : les donnees de
+l'application sont sauvegardees, l'image Docker est exclue car elle se
+reconstruit depuis le depot.
+
 ## Verification
 
 ```bash
