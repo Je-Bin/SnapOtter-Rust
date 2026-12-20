@@ -19,20 +19,22 @@ use crate::util;
 const ANONYMOUS_ID: &str = "anonymous";
 
 /// Permissions effectives d'un role, personnalisees comprises.
-fn role_permissions(state: &AppState, role: &str) -> Option<Vec<String>> {
-    if let Ok(conn) = state.db.lock() {
-        let stored: Option<String> = conn
-            .query_row(
-                "SELECT permissions FROM roles WHERE name = ?1",
-                rusqlite::params![role],
-                |row| row.get(0),
-            )
-            .ok();
-        if let Some(raw) = stored {
-            if let Ok(values) = serde_json::from_str::<Vec<String>>(&raw) {
-                if !values.is_empty() {
-                    return Some(values);
-                }
+///
+/// La connexion est passee en parametre : ces lectures ne reprennent jamais le
+/// verrou de la base. Un `Mutex` standard n est pas reentrant ; un appelant
+/// qui le detient deja et le reprendrait bloquerait le serveur entier.
+fn role_permissions(conn: &rusqlite::Connection, role: &str) -> Option<Vec<String>> {
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT permissions FROM roles WHERE name = ?1",
+            rusqlite::params![role],
+            |row| row.get(0),
+        )
+        .ok();
+    if let Some(raw) = stored {
+        if let Ok(values) = serde_json::from_str::<Vec<String>>(&raw) {
+            if !values.is_empty() {
+                return Some(values);
             }
         }
     }
@@ -45,26 +47,28 @@ fn role_permissions(state: &AppState, role: &str) -> Option<Vec<String>> {
 }
 
 /// Le role existe-t-il ?
-fn role_exists(state: &AppState, role: &str) -> bool {
-    if role_permissions(state, role).is_some() {
+fn role_exists(conn: &rusqlite::Connection, role: &str) -> bool {
+    if role_permissions(conn, role).is_some() {
         return true;
     }
-    state.db.lock().ok().map_or(false, |conn| {
-        conn.query_row(
-            "SELECT count(*) FROM roles WHERE name = ?1",
-            rusqlite::params![role],
-            |row| row.get::<_, i64>(0),
-        )
-        .map(|count| count > 0)
-        .unwrap_or(false)
-    })
+    conn.query_row(
+        "SELECT count(*) FROM roles WHERE name = ?1",
+        rusqlite::params![role],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|count| count > 0)
+    .unwrap_or(false)
 }
 
 /// L'acteur peut-il gerer les comptes de ce role ?
-fn can_manage_role(state: &AppState, actor_role: &str, target_role: &str) -> bool {
+fn can_manage_role(
+    conn: &rusqlite::Connection,
+    actor_role: &str,
+    target_role: &str,
+) -> bool {
     let (Some(actor), Some(target)) = (
-        role_permissions(state, actor_role),
-        role_permissions(state, target_role),
+        role_permissions(conn, actor_role),
+        role_permissions(conn, target_role),
     ) else {
         return false;
     };
@@ -72,20 +76,13 @@ fn can_manage_role(state: &AppState, actor_role: &str, target_role: &str) -> boo
 }
 
 /// Nombre d'administrateurs actifs (hors compte anonyme).
-fn admin_count(state: &AppState) -> i64 {
-    state
-        .db
-        .lock()
-        .ok()
-        .and_then(|conn| {
-            conn.query_row(
-                "SELECT count(*) FROM users WHERE role = 'admin' AND id != ?1",
-                rusqlite::params![ANONYMOUS_ID],
-                |row| row.get(0),
-            )
-            .ok()
-        })
-        .unwrap_or(0)
+fn admin_count(conn: &rusqlite::Connection) -> i64 {
+    conn.query_row(
+        "SELECT count(*) FROM users WHERE role = 'admin' AND id != ?1",
+        rusqlite::params![ANONYMOUS_ID],
+        |row| row.get(0),
+    )
+    .unwrap_or(0)
 }
 
 /// Utilisateur de la requete, ou erreur 401.
@@ -118,16 +115,17 @@ pub(crate) fn require_admin(
 }
 
 /// Regles de mot de passe en vigueur, lues dans les reglages.
-fn password_policy(state: &AppState) -> auth::PasswordPolicy {
+///
+/// Comme les autres lectures de comptes, elle recoit la connexion : le verrou
+/// de la base n est jamais repris par un appelant qui le detient deja.
+fn password_policy(conn: &rusqlite::Connection) -> auth::PasswordPolicy {
     let read = |key: &str| -> Option<String> {
-        state.db.lock().ok().and_then(|conn| {
-            conn.query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                rusqlite::params![key],
-                |row| row.get::<_, String>(0),
-            )
-            .ok()
-        })
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            rusqlite::params![key],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
     };
     let min_length = read("passwordMinLength")
         .and_then(|value| value.trim().parse::<i64>().ok())
@@ -258,7 +256,10 @@ pub async fn register(
             message,
         ));
     }
-    let policy = password_policy(&state);
+    // Le verrou de la base est pris une fois pour toute la route : les
+    // lectures qui suivent l utilisent, sans jamais le reprendre.
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+    let policy = password_policy(&conn);
     if let Some(failure) = auth::validate_password_strength(password, policy) {
         return Err(weak_password_error(&failure));
     }
@@ -266,7 +267,7 @@ pub async fn register(
     // Role : role integre, ou role personnalise existant.
     let role = match body.get("role").and_then(|v| v.as_str()) {
         Some(requested) if !requested.is_empty() => {
-            if !["admin", "editor", "user"].contains(&requested) && !role_exists(&state, requested) {
+            if !["admin", "editor", "user"].contains(&requested) && !role_exists(&conn, requested) {
                 return Err(ApiError::new(
                     StatusCode::BAD_REQUEST,
                     "UNKNOWN_ROLE",
@@ -277,7 +278,7 @@ pub async fn register(
         }
         _ => "user".to_string(),
     };
-    if !can_manage_role(&state, &admin.role, &role) {
+    if !can_manage_role(&conn, &admin.role, &role) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "ESCALATION_DENIED",
@@ -296,7 +297,7 @@ pub async fn register(
                     "Team not found",
                 ));
             }
-            match find_team(&state, requested) {
+            match find_team(&conn, requested) {
                 Some(team) => team,
                 None => {
                     return Err(ApiError::new(
@@ -307,10 +308,9 @@ pub async fn register(
                 }
             }
         }
-        None => default_team(&state),
+        None => default_team(&conn),
     };
 
-    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
     let existing: i64 = conn
         .query_row(
             "SELECT count(*) FROM users WHERE username = ?1",
@@ -370,8 +370,7 @@ pub async fn register(
 }
 
 /// Cherche une equipe par son nom, puis par son identifiant.
-fn find_team(state: &AppState, requested: &str) -> Option<(String, String)> {
-    let conn = state.db.lock().ok()?;
+fn find_team(conn: &rusqlite::Connection, requested: &str) -> Option<(String, String)> {
     let by_name: Option<(String, String)> = conn
         .query_row(
             "SELECT id, name FROM teams WHERE name = ?1",
@@ -391,8 +390,8 @@ fn find_team(state: &AppState, requested: &str) -> Option<(String, String)> {
 }
 
 /// Equipe par defaut de l'instance.
-fn default_team(state: &AppState) -> (String, String) {
-    find_team(state, "Default").unwrap_or_else(|| {
+fn default_team(conn: &rusqlite::Connection) -> (String, String) {
+    find_team(conn, "Default").unwrap_or_else(|| {
         (
             "default-team-00000000".to_string(),
             "Default".to_string(),
@@ -424,7 +423,7 @@ pub async fn update_user(
     let Some((current_role, _current_team)) = current else {
         return Err(ApiError::not_found("User not found"));
     };
-    if !can_manage_role(&state, &admin.role, &current_role) {
+    if !can_manage_role(&conn, &admin.role, &current_role) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "ESCALATION_DENIED",
@@ -434,14 +433,14 @@ pub async fn update_user(
 
     let mut new_role: Option<String> = None;
     if let Some(requested) = body.get("role").and_then(|v| v.as_str()) {
-        if !["admin", "editor", "user"].contains(&requested) && !role_exists(&state, requested) {
+        if !["admin", "editor", "user"].contains(&requested) && !role_exists(&conn, requested) {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "UNKNOWN_ROLE",
                 "Role not found",
             ));
         }
-        if !can_manage_role(&state, &admin.role, requested) {
+        if !can_manage_role(&conn, &admin.role, requested) {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
                 "ESCALATION_DENIED",
@@ -468,7 +467,7 @@ pub async fn update_user(
                 "Team not found",
             ));
         }
-        match find_team(&state, requested) {
+        match find_team(&conn, requested) {
             Some((team_id, _)) => new_team = Some(team_id),
             None => {
                 return Err(ApiError::new(
@@ -482,7 +481,7 @@ pub async fn update_user(
 
     // Le dernier administrateur ne peut pas etre retrograde.
     if let Some(role) = &new_role {
-        if role != "admin" && current_role == "admin" && admin_count(&state) <= 1 {
+        if role != "admin" && current_role == "admin" && admin_count(&conn) <= 1 {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "LAST_ADMIN",
@@ -562,7 +561,7 @@ pub async fn change_password(
             "Password changes are managed by your identity provider.",
         ));
     };
-    let policy = password_policy(&state);
+    let policy = password_policy(&conn);
     if let Some(failure) = auth::validate_password_strength(new_password, policy) {
         return Err(weak_password_error(&failure));
     }
@@ -632,7 +631,7 @@ pub async fn reset_password(
     let Some((role, password_hash)) = target else {
         return Err(ApiError::not_found("User not found"));
     };
-    if !can_manage_role(&state, &admin.role, &role) {
+    if !can_manage_role(&conn, &admin.role, &role) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "ESCALATION_DENIED",
@@ -647,7 +646,7 @@ pub async fn reset_password(
         ));
     };
     let _ = stored;
-    let policy = password_policy(&state);
+    let policy = password_policy(&conn);
     if let Some(failure) = auth::validate_password_strength(new_password, policy) {
         return Err(weak_password_error(&failure));
     }
@@ -699,14 +698,14 @@ pub async fn delete_user(
     let Some(role) = target else {
         return Err(ApiError::not_found("User not found"));
     };
-    if !can_manage_role(&state, &admin.role, &role) {
+    if !can_manage_role(&conn, &admin.role, &role) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "ESCALATION_DENIED",
             "Cannot manage a user beyond your role authority",
         ));
     }
-    if role == "admin" && admin_count(&state) <= 1 {
+    if role == "admin" && admin_count(&conn) <= 1 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "LAST_ADMIN",

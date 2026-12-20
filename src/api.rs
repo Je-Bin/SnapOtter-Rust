@@ -47,6 +47,9 @@ pub struct AppState {
     pub limiter: Arc<security::RateLimiter>,
     /// Configuration OIDC lue au demarrage.
     pub oidc: crate::oidc::OidcSettings,
+    /// Instant de demarrage : l administration annonce l uptime, comme
+    /// l amont.
+    pub started_at: std::time::Instant,
 }
 
 /// Erreur d'API, au format de l'amont : { error, code, requestId }.
@@ -1081,7 +1084,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
     };
     Json(json!({
         "status": if db_ok { "healthy" } else { "unhealthy" },
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::util::UPSTREAM_VERSION,
     }))
 }
 

@@ -276,6 +276,10 @@ def parity_login(base, username, password):
 
 def ensure_user(base, token, username, password, role="user"):
     """Cree le compte de parite sur l'instance portee (idempotent)."""
+    if not token:
+        # Instance injoignable ou compte administrateur absent : on le dit,
+        # on ne leve pas une exception qui masquerait le diagnostic.
+        return 0, {"_error": "aucun jeton administrateur"}
     body = json.dumps({"username": username, "password": password, "role": role}).encode()
     request = urllib.request.Request(
         base + "/api/auth/register",
@@ -823,7 +827,10 @@ def main():
     # a role egal.
     parity_user = os.environ.get("SNAP_UPSTREAM_USERNAME", "admin")
     parity_password = os.environ.get("SNAP_UPSTREAM_PASSWORD", "")
-    status, payload = ensure_user(RUST, rust_token, parity_user, parity_password)
+    # Le compte de parite se cree avec le compte administrateur du port :
+    # un compte ordinaire n a pas le droit de creer un compte.
+    admin_token = login(RUST, parity_password, "admin") or rust_token
+    status, payload = ensure_user(RUST, admin_token, parity_user, parity_password)
     print("compte de parite (port) : %s"
           % ("cree" if status == 201
              else "deja present" if status == 409

@@ -269,17 +269,66 @@ pub async fn pipeline_delete(
 }
 
 /// GET /api/v1/admin/health : l'etat de l'instance (administrateur).
+///
+/// La forme est celle de l amont : etat, version, duree de fonctionnement,
+/// stockage, base, file de jobs, requetes en cours, pools, volume de la
+/// bibliotheque et derniere sauvegarde.
 pub async fn admin_health(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     require_admin(&state, &headers)?;
+    let db_ok = {
+        let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+        conn.query_row("SELECT count(*) FROM settings", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .is_ok()
+    };
+    let (active, pending, library_storage, last_backup) = {
+        let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+        let active: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM jobs WHERE status = 'running'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        let pending: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM jobs WHERE status = 'queued'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        let library_storage: i64 = conn
+            .query_row("SELECT coalesce(sum(storage_used), 0) FROM users", [], |row| {
+                row.get(0)
+            })
+            .unwrap_or(0);
+        let last_backup: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'backup_last_completed'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+        (active, pending, library_storage, last_backup)
+    };
+    let uptime = state.started_at.elapsed().as_secs();
     Ok((
         StatusCode::OK,
         Json(json!({
-            "status": "healthy",
-            "version": env!("CARGO_PKG_VERSION"),
-            "database": "ok",
+            "status": if db_ok { "healthy" } else { "degraded" },
+            "version": util::UPSTREAM_VERSION,
+            "uptime": format!("{uptime}s"),
+            "storage": { "mode": "local", "available": "N/A" },
+            "database": if db_ok { "ok" } else { "error" },
+            "queue": { "active": active, "pending": pending, "delayed": 0 },
+            "requestsInFlight": 0,
+            "pools": {},
+            "libraryStorage": library_storage.to_string(),
+            "lastBackup": last_backup,
         })),
     )
         .into_response())
@@ -291,7 +340,7 @@ pub async fn admin_migrations(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     require_admin(&state, &headers)?;
-    Ok((StatusCode::OK, Json(json!({ "pending": [] }))).into_response())
+    Err(upgrade_license_refusal())
 }
 
 /// GET /api/v1/admin/support-bundle : un resume pour le support.
@@ -303,7 +352,7 @@ pub async fn admin_support_bundle(
     Ok((
         StatusCode::OK,
         Json(json!({
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": util::UPSTREAM_VERSION,
             "upstream": "snapotter-hq/SnapOtter 2.4.0",
             "tools": state.registry.len(),
             "features": crate::feature_status::installed_bundles(),
@@ -318,15 +367,7 @@ pub async fn admin_upgrade_check(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     require_admin(&state, &headers)?;
-    Ok((
-        StatusCode::OK,
-        Json(json!({
-            "current": env!("CARGO_PKG_VERSION"),
-            "latest": null,
-            "updateAvailable": false,
-        })),
-    )
-        .into_response())
+    Err(upgrade_license_refusal())
 }
 
 /// GET /api/v1/admin/features/disk-usage : l'occupation des packs.
@@ -428,6 +469,14 @@ pub async fn scim_resource_types() -> Response {
         SCIM_RESOURCE_TYPES,
     )
         .into_response()
+}
+
+/// La porte de mise a jour : l edition OSS n a pas de licence
+/// d entreprise, l amont refuse alors ces routes.
+pub(crate) fn upgrade_license_refusal() -> ApiError {
+    ApiError::forbidden(
+        "Upgrade management requires a license with the upgrade_management feature",
+    )
 }
 
 /// Garde des routes d administration : l amont exige une permission

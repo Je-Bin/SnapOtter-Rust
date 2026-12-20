@@ -2,6 +2,13 @@
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
+/// La version de l'application amont que le port reproduit.
+///
+/// L amont annonce 2.4.0 dans ses reponses (sante, administration, mise a
+/// jour) ; le port doit annoncer la meme version pour que l interface reste
+/// identique. La version du crate Rust reste, elle, celle du port.
+pub const UPSTREAM_VERSION: &str = "2.4.0";
+
 /// Horodatage UTC au format ISO 8601 (identique a la sortie de Date en JS).
 pub fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)

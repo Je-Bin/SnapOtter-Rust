@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -26,9 +26,12 @@ const FONT_DIR: &str = "/usr/share/fonts/truetype/snapotter";
 
 /// Exige un administrateur : les routes d administration ne sont pas
 /// ouvertes aux autres roles, comme en amont.
+///
+/// Le test porte sur le role, comme en amont : aucune permission ne s'appelle
+/// "admin" dans le modele, un tel test refuserait tout le monde.
 fn require_admin(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
     let user = require_user(state, headers)?;
-    if !permissions::role_has(&user.role, "admin") {
+    if permissions::role_level(&user.role) < 3 {
         return Err(ApiError::forbidden("Insufficient permissions"));
     }
     Ok(user)
@@ -537,25 +540,212 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Resul
 }
 
 /// GET /api/v1/admin/usage : l'usage de l'instance.
-pub async fn admin_usage(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+///
+/// La forme est celle de l amont : jobs par jour, outils les plus utilises,
+/// activite par compte, durees par pool, volume de la bibliotheque et volume
+/// par equipe.
+pub async fn admin_usage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Result<Response, ApiError> {
     require_admin(&state, &headers)?;
-    let _ = state;
+    let days = query
+        .get("days")
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .map(|value| value.clamp(1, 365))
+        .unwrap_or(30);
+    let window = format!("-{days} days");
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+
+    let jobs_per_day: Vec<Value> = {
+        let mut statement = conn
+            .prepare(
+                "SELECT substr(datetime(created_at), 1, 10) AS jour, count(*),
+                        sum(CASE WHEN status = 'completed' THEN 1 ELSE 0 END),
+                        sum(CASE WHEN status = 'failed' THEN 1 ELSE 0 END)
+                 FROM jobs WHERE datetime(created_at) > datetime('now', ?1)
+                 GROUP BY jour ORDER BY jour",
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let rows = statement
+            .query_map(rusqlite::params![&window], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut list = Vec::new();
+        for row in rows.flatten() {
+            list.push(json!({
+                "day": row.0,
+                "total": row.1,
+                "completed": row.2,
+                "failed": row.3,
+            }));
+        }
+        list
+    };
+
+    let top_tools: Vec<Value> = {
+        let mut statement = conn
+            .prepare(
+                "SELECT tool_id, count(*) FROM jobs
+                 WHERE tool_id IS NOT NULL AND datetime(created_at) > datetime('now', ?1)
+                 GROUP BY tool_id ORDER BY 2 DESC LIMIT 15",
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let rows = statement
+            .query_map(rusqlite::params![&window], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut list = Vec::new();
+        for row in rows.flatten() {
+            list.push(json!({ "toolId": row.0, "runs": row.1 }));
+        }
+        list
+    };
+
+    let per_user: Vec<Value> = {
+        let mut statement = conn
+            .prepare(
+                "SELECT u.username, count(j.id), coalesce(sum(j.bytes_in), 0)
+                 FROM jobs j LEFT JOIN users u ON u.id = j.user_id
+                 WHERE datetime(j.created_at) > datetime('now', ?1)
+                 GROUP BY u.username ORDER BY 2 DESC LIMIT 15",
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let rows = statement
+            .query_map(rusqlite::params![&window], |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut list = Vec::new();
+        for row in rows.flatten() {
+            list.push(json!({
+                "username": row.0,
+                "runs": row.1,
+                "bytesIn": row.2.to_string(),
+            }));
+        }
+        list
+    };
+
+    // Les durees par pool : les percentiles sont interpoles comme en amont.
+    let durations: Vec<Value> = {
+        let mut statement = conn
+            .prepare(
+                "SELECT pool, duration_ms FROM jobs
+                 WHERE duration_ms IS NOT NULL AND datetime(created_at) > datetime('now', ?1)",
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let rows = statement
+            .query_map(rusqlite::params![&window], |row| {
+                Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut par_pool: Vec<(String, Vec<i64>)> = Vec::new();
+        for row in rows.flatten() {
+            let pool = row.0.unwrap_or_else(|| "default".to_string());
+            match par_pool.iter_mut().find(|(name, _)| *name == pool) {
+                Some((_, valeurs)) => valeurs.push(row.1),
+                None => par_pool.push((pool, vec![row.1])),
+            }
+        }
+        let mut list = Vec::new();
+        for (pool, mut valeurs) in par_pool {
+            valeurs.sort_unstable();
+            list.push(json!({
+                "pool": pool,
+                "p50Ms": percentile(&valeurs, 0.5),
+                "p95Ms": percentile(&valeurs, 0.95),
+            }));
+        }
+        list
+    };
+
+    let (library_bytes, library_files): (i64, i64) = conn
+        .query_row(
+            "SELECT coalesce(sum(size), 0), count(*) FROM user_files",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap_or((0, 0));
+
+    let team_storage: Vec<Value> = {
+        let mut statement = conn
+            .prepare(
+                "SELECT coalesce(t.name, u.team), coalesce(sum(u.storage_used), 0), count(*)
+                 FROM users u LEFT JOIN teams t ON t.id = u.team
+                 GROUP BY coalesce(t.name, u.team)",
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        let mut list = Vec::new();
+        for row in rows.flatten() {
+            list.push(json!({
+                "teamName": row.0,
+                "totalBytes": row.1.to_string(),
+                "userCount": row.2,
+            }));
+        }
+        list
+    };
+
     Ok((
         StatusCode::OK,
-        Json(json!({ "users": 0, "files": 0, "storageBytes": 0, "jobs": 0 })),
+        Json(json!({
+            "days": days,
+            "jobsPerDay": jobs_per_day,
+            "topTools": top_tools,
+            "perUser": per_user,
+            "durations": durations,
+            "storage": {
+                "libraryBytes": library_bytes.to_string(),
+                "libraryFiles": library_files,
+            },
+            "teamStorage": team_storage,
+        })),
     )
         .into_response())
+}
+
+/// Percentile continue, comme `percentile_cont` de PostgreSQL.
+fn percentile(values: &[i64], fraction: f64) -> i64 {
+    if values.is_empty() {
+        return 0;
+    }
+    if values.len() == 1 {
+        return values[0];
+    }
+    let position = fraction * (values.len() - 1) as f64;
+    let bas = position.floor() as usize;
+    let haut = position.ceil() as usize;
+    let poids = position - bas as f64;
+    (values[bas] as f64 * (1.0 - poids) + values[haut] as f64 * poids).round() as i64
 }
 
 /// GET /api/v1/admin/version : la version du serveur.
 pub async fn admin_version(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     require_admin(&state, &headers)?;
     let _ = state;
-    Ok((
-        StatusCode::OK,
-        Json(json!({ "version": env!("CARGO_PKG_VERSION"), "name": "snapotter-rs" })),
-    )
-        .into_response())
+    Err(crate::app_surface3::upgrade_license_refusal())
 }
 
 /// GET /api/v1/admin/log-level : le niveau de journalisation courant.
@@ -601,15 +791,14 @@ fn invalid_log_level() -> ApiError {
     error
 }
 
-/// GET /api/v1/admin/latest-release : la derniere version publiee (hors ligne).
+/// GET /api/v1/admin/latest-release : la derniere version publiee.
+///
+/// L amont ne consulte rien quand le suivi est desactive : la reponse est
+/// alors { "latest": null }.
 pub async fn admin_latest_release(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     require_admin(&state, &headers)?;
     let _ = state;
-    Ok((
-        StatusCode::OK,
-        Json(json!({ "tag": null, "url": null, "current": env!("CARGO_PKG_VERSION") })),
-    )
-        .into_response())
+    Ok((StatusCode::OK, Json(json!({ "latest": null }))).into_response())
 }
 
 /// Les sources de retour possibles, comme l amont.

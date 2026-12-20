@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Verification complete du portage contre l instance en service.
 #
-# Cinq controles, tous joues sur les deux instances :
-#   - le harnais de parite (213 cas : code HTTP, cles de reponse, fichier
+# Cinq controles joues sur les deux instances :
+#   - le harnais de parite (222 cas : code HTTP, cles de reponse, fichier
 #     produit) ;
-#   - le contrat HTTP (41 cas : ordre 401 / 404 / 415 / 501 / 400-406) ;
+#   - le contrat HTTP (54 cas : ordre 401 / 404 / 415 / 501 / 400-406) ;
 #   - les en-tetes (6 cas : securite, debit) ;
 #   - les schemas des routes que consomme le front embarque (15 cas) ;
-#   - la surface de routes (418 chemins annonces par l openapi.yaml amont).
+#   - la surface de routes (443 couples methode-chemin annonces par
+#     l openapi.yaml amont).
+#
+# Un sixieme controle est joue sur le port seul : la vivacite des routes
+# d administration. Le compte administrateur de l amont n est pas accessible,
+# ces routes ne peuvent donc pas etre comparees ; elles sont exercees, et
+# l instance doit rester vivante.
 #
 # Les variables attendues sont celles des scripts de scripts/parity :
 #   SNAP_UPSTREAM_URL, SNAP_RUST_URL, SNAP_UPSTREAM_USERNAME,
@@ -38,6 +44,10 @@ python3 scripts/parity/front_routes.py || etat=1
 echo
 echo "=== surface de routes ==="
 python3 scripts/parity/routes.py || etat=1
+
+echo
+echo "=== vivacite des routes d administration (port seul) ==="
+python3 scripts/parity/admin_liveness.py || etat=1
 
 echo
 if [ "$etat" -eq 0 ]; then

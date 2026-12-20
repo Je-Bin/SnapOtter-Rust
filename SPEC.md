@@ -521,6 +521,46 @@ un jeton valide mene a la meme refusal. La chaine complete a ete comparee sur
 les deux instances avec le meme hash de test : les reponses sont identiques,
 jeu et nettoyage compris.
 
+### Les routes d administration
+
+Le compte administrateur de l instance en service n est pas accessible : le
+comportement d administration ne peut donc pas etre compare, il est porte par
+le code amont. Le port en applique les regles :
+
+- les routes d administration exigent le role administrateur ; les autres
+  roles recoivent 403 `Insufficient permissions` ;
+- les routes de mise a jour (`/api/v1/admin/version`,
+  `/api/v1/admin/migrations/pending`, `/api/v1/admin/upgrade-check`) exigent
+  une licence d entreprise : sans licence, l edition OSS repond 403
+  `Upgrade management requires a license with the upgrade_management feature` ;
+- les routes reservees a l edition entreprise repondent 403 avec le message de
+  la fonction concernee (`IP allowlisting requires an enterprise license with
+  the ip_allowlist feature`, `Legal hold requires an enterprise license with
+  the legal_hold feature`, ...) ;
+- la version annoncee par l application est celle de l amont, 2.4.0 ;
+- `/api/v1/admin/health`, `/api/v1/admin/backup-status`,
+  `/api/v1/admin/usage`, `/api/v1/admin/log-level` et
+  `/api/v1/admin/latest-release` rendent la forme de l amont, calculee sur
+  les donnees du port.
+
+**Le verrou de la base n est jamais repris.** Les lectures de comptes
+(permissions d un role, nombre d administrateurs, equipe par defaut, regles de
+mot de passe) passent par la connexion deja ouverte : un `Mutex` standard n
+est pas reentrant, et le reprendre depuis une route qui le detient
+bloquait l instance entiere. C etait le cas de quatre routes — changement de
+mot de passe, reinitialisation, modification et suppression d un compte —
+qui ne repondaient plus du tout.
+
+**Un controle de vivacite** (`scripts/parity/admin_liveness.py`) exerce ces
+routes sur le port, avec le compte administrateur local : chacune doit
+repondre, et l instance doit rester vivante pendant et apres. Ce controle
+est ce qui a mis au jour le blocage ; il evite qu il revienne.
+
+Deux routes d administration n ont pas d equivalent exact : `/api/v1/metrics`
+(l amont expose une metrique Prometheus, le port rend du JSON) et
+`/api/v1/admin/support-bundle` (l amont renvoie une archive zip de
+diagnostic, le port rend un resume JSON).
+
 Les deux instances sont comparees avec le **meme role** des deux cotes (le
 compte de parite, ordinaire des deux cotes) : comparer l amont avec un compte
 ordinaire et le port avec son administrateur masquerait les ecarts des routes
@@ -645,7 +685,12 @@ l ombre de beautify).
    (scripts/parity/routes.py) et leurs codes de reponse sont compares.
 5. **Parite du schema** : les tables et colonnes du port Rust correspondent
    au schema de production.
-6. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
+6. **Vivacite de l administration** : les 27 cas des routes d administration
+   sont joues sur le port (scripts/parity/admin_liveness.py) : chacune doit
+   repondre, et l instance doit rester vivante pendant et apres. Le compte
+   administrateur de l amont n etant pas accessible, ce controle porte sur le
+   port seul.
+7. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
 
 Les controles sont rejouables d un coup par `scripts/verify.sh`, qui sort en
 erreur des qu un cas s ecarte : le harnais compte ses verdicts et renvoie 1
