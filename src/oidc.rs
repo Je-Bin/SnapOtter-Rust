@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -16,6 +16,18 @@ use serde_json::{json, Value};
 use crate::api::AppState;
 use crate::auth;
 use crate::util;
+
+/// Une redirection 302, comme celle de l amont.
+///
+/// Fastify repond 302 a une redirection ; la redirection d'axum est un 303,
+/// que le front et les tests de contrat ne reconnaissent pas.
+fn redirection(url: &str) -> Response {
+    let mut response = StatusCode::FOUND.into_response();
+    if let Ok(value) = header::HeaderValue::from_str(url) {
+        response.headers_mut().insert(header::LOCATION, value);
+    }
+    response
+}
 
 /// Configuration OIDC, lue dans l'environnement.
 #[derive(Debug, Clone, Default)]
@@ -215,7 +227,7 @@ pub async fn login(State(state): State<AppState>) -> Response {
     let header_value = format!(
         "oidc-state={cookie}; Path={path}; HttpOnly; SameSite=Lax; Max-Age=600"
     );
-    let mut response = Redirect::to(&url).into_response();
+    let mut response = redirection(&url);
     if let Ok(value) = header::HeaderValue::from_str(&header_value) {
         response.headers_mut().append(header::SET_COOKIE, value);
     }
@@ -235,7 +247,7 @@ pub async fn callback(
     // L amont renvoie vers la page de connexion quand l etat OIDC est absent,
     // invalide ou incoherent ; le port fait de meme.
     let base = state.cfg.base_path.trim_end_matches('/');
-    let redirect = |code: &str| Redirect::to(&format!("{base}/login?error={code}")).into_response();
+    let redirect = |code: &str| redirection(&format!("{base}/login?error={code}"));
     let Some(cookie) = cookie_value(&headers, "oidc-state") else {
         return redirect("oidc_session_expired");
     };
@@ -405,7 +417,7 @@ pub async fn callback(
         }
     }
 
-    let mut response = Redirect::to("/").into_response();
+    let mut response = redirection("/");
     let cookie = crate::api::session_cookie_value(&state, &token, state.cfg.session_duration_secs());
     if let Ok(value) = header::HeaderValue::from_str(&cookie) {
         response.headers_mut().append(header::SET_COOKIE, value);

@@ -61,6 +61,22 @@ def multipart(fields, files):
     return b"".join(chunks), "multipart/form-data; boundary=" + boundary
 
 
+class SansRedirection(urllib.request.HTTPRedirectHandler):
+    """Le contrat compare la reponse immediate, pas la page d arrivee.
+
+    Sans cela, une route qui redirige (la connexion OIDC) est comparee par la
+    page finale du fournisseur d identite : la comparaison porte alors sur deux
+    pages sans rapport au contrat.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# Un opener qui ne suit pas les redirections.
+OPENER = urllib.request.build_opener(SansRedirection)
+
+
 def call(base, method, path, token=None, body=None, ctype=None, raw=False):
     headers = {}
     data = None

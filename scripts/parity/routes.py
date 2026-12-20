@@ -96,7 +96,8 @@ def status_of(base, token, method, path):
             method=method,
             headers={"Authorization": "Bearer " + token} if token else {},
         )
-        with urllib.request.urlopen(request, timeout=30) as response:
+        # L opener sans redirection compare la reponse immediate.
+        with C.OPENER.open(request, timeout=30) as response:
             return response.status
     except urllib.error.HTTPError as error:
         return error.code

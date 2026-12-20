@@ -67,7 +67,8 @@ def statut(base, token, methode, chemin):
         base + chemin, method=methode,
         headers={"Authorization": "Bearer " + token} if token else {})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        # L opener sans redirection compare la reponse immediate.
+        with C.OPENER.open(request, timeout=30) as response:
             return response.status
     except urllib.error.HTTPError as error:
         return error.code

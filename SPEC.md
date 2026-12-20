@@ -567,6 +567,12 @@ bloquait l instance entiere. C etait le cas de quatre routes — changement de
 mot de passe, reinitialisation, modification et suppression d un compte —
 qui ne repondaient plus du tout.
 
+**Les redirections repondent 302, comme l amont.** La redirection d'axum est
+un 303 et celle de Fastify un 302 : les trois redirections du flux OIDC
+(connexion, rappel, erreur d etat) passent par une redirection 302. Le controle
+de surface compare la reponse immediate et ne suit pas les redirections : sinon
+la connexion OIDC serait comparee par la page du fournisseur d identite.
+
 **Un controle de vivacite** (`scripts/parity/admin_liveness.py`) exerce ces
 routes sur le port, avec le compte administrateur local : chacune doit
 repondre, et l instance doit rester vivante pendant et apres. Ce controle
