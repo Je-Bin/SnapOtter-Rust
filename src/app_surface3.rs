@@ -59,6 +59,44 @@ fn require_user(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiEr
     auth::user_for_session(&state.db, &token).ok_or_else(ApiError::unauthorized)
 }
 
+/// Les permissions effectives d'un role, personnalisees comprises.
+///
+/// Les roles personnalises sont lus en base, comme en amont : une permission
+/// appartient a un role, elle n est pas limitee aux trois roles integres.
+pub(crate) fn effective_permissions(state: &AppState, role: &str) -> Vec<String> {
+    let stored = state.db.lock().ok().and_then(|conn| {
+        conn.query_row(
+            "SELECT permissions FROM roles WHERE name = ?1",
+            rusqlite::params![role],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
+    });
+    if let Some(raw) = stored {
+        if let Ok(values) = serde_json::from_str::<Vec<String>>(&raw) {
+            if !values.is_empty() {
+                return values;
+            }
+        }
+    }
+    permissions::permissions_for_role(role)
+}
+
+/// Exige une permission precise, comme l amont : le refus porte le meme
+/// message, quel que soit le role de l appelant.
+pub(crate) fn require_permission(
+    state: &AppState,
+    headers: &HeaderMap,
+    permission: &str,
+) -> Result<AuthUser, ApiError> {
+    let user = require_user(state, headers)?;
+    let held = effective_permissions(state, &user.role);
+    if !held.iter().any(|value| value == permission) {
+        return Err(ApiError::forbidden("Insufficient permissions"));
+    }
+    Ok(user)
+}
+
 /// L'utilisateur est-il administrateur ?
 fn is_admin(user: &AuthUser) -> bool {
     permissions::role_level(&user.role) >= 3
@@ -277,7 +315,7 @@ pub async fn admin_health(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    require_permission(&state, &headers, "system:health")?;
     let db_ok = {
         let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
         conn.query_row("SELECT count(*) FROM settings", [], |row| {
@@ -329,6 +367,8 @@ pub async fn admin_health(
             "pools": {},
             "libraryStorage": library_storage.to_string(),
             "lastBackup": last_backup,
+            "ai": { "gpu": false, "dispatcher": "none" },
+            "enterprise": { "active": false },
         })),
     )
         .into_response())
@@ -339,7 +379,7 @@ pub async fn admin_migrations(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    require_permission(&state, &headers, "system:health")?;
     Err(upgrade_license_refusal())
 }
 
@@ -348,7 +388,7 @@ pub async fn admin_support_bundle(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    require_permission(&state, &headers, "system:health")?;
     Ok((
         StatusCode::OK,
         Json(json!({
@@ -366,7 +406,7 @@ pub async fn admin_upgrade_check(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    require_permission(&state, &headers, "system:health")?;
     Err(upgrade_license_refusal())
 }
 
@@ -428,18 +468,6 @@ pub async fn list_teams_admin(
     crate::app_surface2::list_teams(State(state)).await
 }
 
-/// Garde des routes de l'edition entreprise : l'acces est reserve aux
-/// administrateurs, comme en amont.
-pub async fn enterprise_guard(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
-    Err(ApiError::forbidden(
-        "This feature is not available in this edition",
-    ))
-}
-
 /// GET /api/v1/scim/v2/ServiceProviderConfig : la configuration SCIM,
 /// publique comme en amont.
 pub async fn scim_service_provider() -> Response {
@@ -479,27 +507,119 @@ pub(crate) fn upgrade_license_refusal() -> ApiError {
     )
 }
 
-/// Garde des routes d administration : l amont exige une permission
-/// d administration, et repond 403 sinon.
-pub async fn admin_guard(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    crate::users::require_admin(&state, &headers)?;
-    Err(ApiError::forbidden("Insufficient permissions"))
-}
-
-/// Garde des routes qui exigent les pleins pouvoirs d administrateur : le
-/// refus porte un autre code, comme en amont.
-pub async fn full_admin_guard(
+/// Les pleins pouvoirs d administrateur, avec le refus de licence de la
+/// fonction concernee : l amont verifie le role "admin" exact, puis la
+/// licence.
+pub async fn guard_config_export(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let _ = crate::users::require_admin(&state, &headers);
+    Err(ApiError::forbidden(
+        "Configuration export requires an enterprise license with the config_export_import feature",
+    ))
+}
+
+/// L import de configuration, comme l export.
+pub async fn guard_config_import(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let _ = crate::users::require_admin(&state, &headers);
+    Err(ApiError::forbidden(
+        "Configuration import requires an enterprise license with the config_export_import feature",
+    ))
+}
+
+/// Garde des routes de packs IA : la permission est verifiee, puis le port
+/// refuse, les packs n etant pas installables dans cette edition.
+pub async fn features_guard(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "features:manage")?;
     Err(ApiError::new(
-        StatusCode::FORBIDDEN,
-        "ESCALATION_DENIED",
-        "Full administrator authority required",
+        StatusCode::NOT_IMPLEMENTED,
+        "NOT_IMPLEMENTED",
+        "Feature bundles cannot be installed in this edition",
+    ))
+}
+
+/// Garde des routes de l edition entreprise : la permission de l amont est
+/// verifiee, puis la fonction est refusee, faute de licence.
+pub async fn guard_ip_allowlist(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "security:manage")?;
+    Err(ApiError::forbidden(
+        "IP allowlisting requires an enterprise license with the ip_allowlist feature",
+    ))
+}
+
+/// Garde des routes de gel legal.
+pub async fn guard_legal_hold(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "compliance:manage")?;
+    Err(ApiError::forbidden(
+        "Legal hold requires an enterprise license with the legal_hold feature",
+    ))
+}
+
+/// Garde des routes SIEM.
+pub async fn guard_siem(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "webhooks:manage")?;
+    Err(ApiError::forbidden(
+        "SIEM forwarding requires an enterprise license with the siem_forwarding feature",
+    ))
+}
+
+/// Garde des routes de webhooks.
+pub async fn guard_webhooks(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "webhooks:manage")?;
+    Err(ApiError::forbidden(
+        "Webhook management requires a license with the admin_alerts and webhooks features",
+    ))
+}
+
+/// Garde des routes d export d audit.
+pub async fn guard_audit_export(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "audit:read")?;
+    Err(ApiError::forbidden(
+        "Audit export requires an enterprise license with the audit_export feature",
+    ))
+}
+
+/// Garde des routes d export GDPR.
+pub async fn guard_compliance_export(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "compliance:manage")?;
+    Err(ApiError::forbidden(
+        "GDPR data export requires an enterprise license with the gdpr_lifecycle feature",
+    ))
+}
+
+/// Garde des routes de purge GDPR.
+pub async fn guard_compliance_purge(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "compliance:manage")?;
+    Err(ApiError::forbidden(
+        "GDPR data purge requires an enterprise license with the gdpr_lifecycle feature",
     ))
 }
 

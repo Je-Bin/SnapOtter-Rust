@@ -50,6 +50,9 @@ pub struct AppState {
     /// Instant de demarrage : l administration annonce l uptime, comme
     /// l amont.
     pub started_at: std::time::Instant,
+    /// Niveau de journalisation courant : l administration peut le changer a
+    /// chaud, et la lecture le renvoie, comme en amont.
+    pub log_level: Arc<std::sync::Mutex<String>>,
 }
 
 /// Erreur d'API, au format de l'amont : { error, code, requestId }.
@@ -813,23 +816,23 @@ pub fn router(state: AppState) -> Router {
         // exiges.
         .route(
             &format!("{base}/api/v1/admin/features/reset"),
-            post(crate::app_surface3::admin_guard),
+            post(crate::app_surface3::features_guard),
         )
         .route(
             &format!("{base}/api/v1/admin/features/import"),
-            post(crate::app_surface3::admin_guard),
+            post(crate::app_surface3::features_guard),
         )
         .route(
             &format!("{base}/api/v1/admin/tools/{{tool_id}}/features/install"),
-            post(crate::app_surface3::admin_guard),
+            post(crate::app_surface3::features_guard),
         )
         .route(
             &format!("{base}/api/v1/roles/{{id}}"),
-            put(crate::app_surface3::admin_guard).delete(crate::app_surface4::roles_delete),
+            put(crate::app_surface4::roles_update).delete(crate::app_surface4::roles_delete),
         )
         .route(
             &format!("{base}/api/v1/teams/{{id}}"),
-            put(crate::app_surface3::admin_guard).delete(crate::app_surface4::teams_delete),
+            put(crate::app_surface4::teams_update).delete(crate::app_surface4::teams_delete),
         )
         .route(
             &format!("{base}/api/v1/enterprise/scim/token"),
@@ -838,40 +841,40 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             &format!("{base}/api/v1/enterprise/config/export"),
-            get(crate::app_surface3::full_admin_guard),
+            get(crate::app_surface3::guard_config_export),
         )
         .route(
             &format!("{base}/api/v1/enterprise/config/import"),
-            post(crate::app_surface3::full_admin_guard),
+            post(crate::app_surface3::guard_config_import),
         )
         .route(
             &format!("{base}/api/v1/enterprise/audit/export"),
-            get(crate::app_surface3::admin_guard),
+            get(crate::app_surface3::guard_audit_export),
         )
         .route(
             &format!("{base}/api/v1/enterprise/webhooks/{{index}}"),
-            put(crate::app_surface3::admin_guard)
-                .delete(crate::app_surface4::enterprise_webhooks_delete),
+            put(crate::app_surface3::guard_webhooks)
+                .delete(crate::app_surface3::guard_webhooks),
         )
         .route(
             &format!("{base}/api/v1/enterprise/webhooks/{{index}}/test"),
-            post(crate::app_surface3::admin_guard),
+            post(crate::app_surface3::guard_webhooks),
         )
         .route(
             &format!("{base}/api/v1/enterprise/users/{{id}}/export"),
-            post(crate::app_surface3::admin_guard),
+            post(crate::app_surface3::guard_compliance_export),
         )
         .route(
             &format!("{base}/api/v1/enterprise/users/{{id}}/export/{{file_id}}"),
-            get(crate::app_surface3::admin_guard),
+            get(crate::app_surface3::guard_compliance_export),
         )
         .route(
             &format!("{base}/api/v1/enterprise/users/{{id}}/purge"),
-            delete(crate::app_surface3::admin_guard),
+            delete(crate::app_surface3::guard_compliance_purge),
         )
         .route(
             &format!("{base}/api/v1/enterprise/teams/{{id}}/purge"),
-            delete(crate::app_surface3::admin_guard),
+            delete(crate::app_surface3::guard_compliance_purge),
         )
         .route(&format!("{base}/api/v1/admin/health"), get(crate::app_surface3::admin_health))
         .route(&format!("{base}/api/v1/admin/migrations/pending"), get(crate::app_surface3::admin_migrations))
@@ -886,23 +889,23 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             &format!("{base}/api/v1/enterprise/webhooks"),
-            get(crate::app_surface3::enterprise_guard)
-                .post(crate::app_surface4::enterprise_webhooks_create),
+            get(crate::app_surface3::guard_webhooks)
+                .post(crate::app_surface3::guard_webhooks),
         )
         .route(
             &format!("{base}/api/v1/enterprise/legal-hold"),
-            get(crate::app_surface3::enterprise_guard)
-                .put(crate::app_surface4::enterprise_legal_hold_put),
+            get(crate::app_surface3::guard_legal_hold)
+                .put(crate::app_surface3::guard_legal_hold),
         )
         .route(
             &format!("{base}/api/v1/enterprise/ip-allowlist"),
-            get(crate::app_surface3::enterprise_guard)
-                .put(crate::app_surface4::enterprise_ip_allowlist_put),
+            get(crate::app_surface3::guard_ip_allowlist)
+                .put(crate::app_surface3::guard_ip_allowlist),
         )
         .route(
             &format!("{base}/api/v1/enterprise/siem/config"),
-            get(crate::app_surface3::enterprise_guard)
-                .put(crate::app_surface4::enterprise_siem_config_put),
+            get(crate::app_surface3::guard_siem)
+                .put(crate::app_surface3::guard_siem),
         )
         // SCIM : toutes les methodes passe par la meme garde, qui verifie le
         // jeton comme en amont.

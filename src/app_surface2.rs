@@ -24,18 +24,6 @@ const TEMPLATE_DIR: &str = "/usr/local/share/snapotter/meme-templates";
 /// Dossier des polices dans l'image.
 const FONT_DIR: &str = "/usr/share/fonts/truetype/snapotter";
 
-/// Exige un administrateur : les routes d administration ne sont pas
-/// ouvertes aux autres roles, comme en amont.
-///
-/// Le test porte sur le role, comme en amont : aucune permission ne s'appelle
-/// "admin" dans le modele, un tel test refuserait tout le monde.
-fn require_admin(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
-    let user = require_user(state, headers)?;
-    if permissions::role_level(&user.role) < 3 {
-        return Err(ApiError::forbidden("Insufficient permissions"));
-    }
-    Ok(user)
-}
 /// Une URL doit designer une ressource publique : les adresses internes et
 /// les adresses de metadonnees sont refusees.
 fn url_is_public(url: &str) -> bool {
@@ -477,23 +465,96 @@ pub async fn pipeline_batch(
 }
 
 /// GET /api/v1/roles : la liste des roles.
+///
+/// La forme est celle de l amont : chaque role porte ses permissions, son
+/// outil de gestion, son nombre d utilisateurs et ses dates.
 pub async fn list_roles(State(state): State<AppState>) -> Result<Response, ApiError> {
-    let _ = state;
-    Ok((
-        StatusCode::OK,
-        Json(json!([
-            { "id": "admin", "name": "Administrator", "description": "Full access" },
-            { "id": "user", "name": "User", "description": "Tools and library" },
-            { "id": "viewer", "name": "Viewer", "description": "Read only" }
-        ])),
-    )
-        .into_response())
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut statement = conn
+        .prepare(
+            "SELECT id, name, description, permissions, tool_permissions, is_builtin,
+                    created_at, updated_at,
+                    (SELECT count(*) FROM users WHERE users.role = roles.name
+                       AND users.id != 'anonymous')
+             FROM roles ORDER BY created_at, name",
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, String>(6)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, i64>(8)?,
+            ))
+        })
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut roles = Vec::new();
+    for row in rows.flatten() {
+        let permissions = serde_json::from_str::<Value>(&row.3).unwrap_or(Value::Array(Vec::new()));
+        let tool_permissions = row
+            .4
+            .as_ref()
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+            .unwrap_or(Value::Null);
+        roles.push(json!({
+            "id": row.0,
+            "name": row.1,
+            "description": row.2,
+            "permissions": permissions,
+            "toolPermissions": tool_permissions,
+            "isBuiltin": row.5 != 0,
+            "userCount": row.8,
+            "createdAt": row.6,
+            "updatedAt": row.7,
+        }));
+    }
+    Ok((StatusCode::OK, Json(json!({ "roles": roles }))).into_response())
 }
 
-/// GET /api/v1/teams : la liste des equipes (aucune en edition simple).
+/// GET /api/v1/teams : la liste des equipes.
+///
+/// La forme est celle de l amont : chaque equipe porte son quota, sa duree
+/// de conservation, son nombre de membres et sa date de creation.
 pub async fn list_teams(State(state): State<AppState>) -> Result<Response, ApiError> {
-    let _ = state;
-    Ok((StatusCode::OK, Json(json!([]))).into_response())
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut statement = conn
+        .prepare(
+            "SELECT id, name, storage_quota, retention_hours, created_at,
+                    (SELECT count(*) FROM users WHERE users.team = teams.id
+                       AND users.id != 'anonymous')
+             FROM teams ORDER BY created_at, name",
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, i64>(5)?,
+            ))
+        })
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut teams = Vec::new();
+    for row in rows.flatten() {
+        teams.push(json!({
+            "id": row.0,
+            "name": row.1,
+            "storageQuota": row.2,
+            "retentionHours": row.3,
+            "memberCount": row.5,
+            "createdAt": row.4,
+        }));
+    }
+    Ok((StatusCode::OK, Json(json!({ "teams": teams }))).into_response())
 }
 
 /// GET /api/v1/config/analytics : l'etat du suivi d'usage.
@@ -520,14 +581,14 @@ pub async fn config_analytics(State(state): State<AppState>) -> Result<Response,
 
 /// GET /api/v1/audit-log : le journal d'audit (vide en edition simple).
 pub async fn audit_log(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    crate::app_surface3::require_permission(&state, &headers, "audit:read")?;
     let _ = state;
     Ok((StatusCode::OK, Json(json!({ "entries": [] }))).into_response())
 }
 
 /// GET /api/v1/metrics : quelques compteurs.
 pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    crate::app_surface3::require_permission(&state, &headers, "system:health")?;
     let _ = state;
     Ok((
         StatusCode::OK,
@@ -549,7 +610,7 @@ pub async fn admin_usage(
     headers: HeaderMap,
     Query(query): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    crate::app_surface3::require_permission(&state, &headers, "audit:read")?;
     let days = query
         .get("days")
         .and_then(|value| value.trim().parse::<i64>().ok())
@@ -683,7 +744,8 @@ pub async fn admin_usage(
     let team_storage: Vec<Value> = {
         let mut statement = conn
             .prepare(
-                "SELECT coalesce(t.name, u.team), coalesce(sum(u.storage_used), 0), count(*)
+                "SELECT coalesce(t.name, u.team), coalesce(sum(u.storage_used), 0),
+                        count(*) filter (where u.id != 'anonymous')
                  FROM users u LEFT JOIN teams t ON t.id = u.team
                  GROUP BY coalesce(t.name, u.team)",
             )
@@ -743,16 +805,19 @@ fn percentile(values: &[i64], fraction: f64) -> i64 {
 
 /// GET /api/v1/admin/version : la version du serveur.
 pub async fn admin_version(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    crate::app_surface3::require_permission(&state, &headers, "system:health")?;
     let _ = state;
     Err(crate::app_surface3::upgrade_license_refusal())
 }
 
 /// GET /api/v1/admin/log-level : le niveau de journalisation courant.
 pub async fn admin_log_level(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
-    let _ = state;
-    let level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| "info".to_string());
+    crate::app_surface3::require_permission(&state, &headers, "settings:write")?;
+    let level = state
+        .log_level
+        .lock()
+        .map(|value| value.clone())
+        .unwrap_or_else(|_| "info".to_string());
     Ok((StatusCode::OK, Json(json!({ "level": level }))).into_response())
 }
 
@@ -765,7 +830,7 @@ pub async fn set_admin_log_level(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    crate::app_surface3::require_permission(&state, &headers, "settings:write")?;
     let body = crate::api::json_body_or_empty(&body)?;
     let level = body
         .get("level")
@@ -773,6 +838,10 @@ pub async fn set_admin_log_level(
         .ok_or_else(|| invalid_log_level())?;
     if !["fatal", "error", "warn", "info", "debug", "trace", "silent"].contains(&level) {
         return Err(invalid_log_level());
+    }
+    // Le niveau est memorise : la lecture le renvoie, comme en amont.
+    if let Ok(mut current) = state.log_level.lock() {
+        *current = level.to_string();
     }
     Ok((StatusCode::OK, Json(json!({ "level": level }))).into_response())
 }
@@ -796,7 +865,7 @@ fn invalid_log_level() -> ApiError {
 /// L amont ne consulte rien quand le suivi est desactive : la reponse est
 /// alors { "latest": null }.
 pub async fn admin_latest_release(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&state, &headers)?;
+    crate::app_surface3::require_permission(&state, &headers, "settings:write")?;
     let _ = state;
     Ok((StatusCode::OK, Json(json!({ "latest": null }))).into_response())
 }

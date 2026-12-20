@@ -20,7 +20,7 @@ contre l'amont par le harnais (`scripts/parity/`).
 | Outils | **303** en service (image 114, video 63, audio 57, pdf 37, fichiers 32) ; 320 au HEAD GitHub |
 | API | 461 chemins documentes dans openapi.yaml (+ 23 variantes i18n) |
 | Image Docker | 8,28 Go |
-| RAM mesuree | 897–915,6 Mio / 1,17 Gio (conteneur complet, IA inactive) |
+| RAM mesuree | 874–920 Mio / 1,17 Gio (conteneur complet, IA inactive) |
 | Schema | 11 tables + enum job_status (pg_dump du 19/12/2026) |
 
 ## 2. Cible
@@ -527,8 +527,13 @@ Le compte administrateur de l instance en service n est pas accessible : le
 comportement d administration ne peut donc pas etre compare, il est porte par
 le code amont. Le port en applique les regles :
 
-- les routes d administration exigent le role administrateur ; les autres
-  roles recoivent 403 `Insufficient permissions` ;
+- les routes d administration exigent la permission de l amont
+  (`system:health`, `audit:read`, `settings:write`, `features:manage`,
+  `teams:manage`, `security:manage`, `compliance:manage`,
+  `webhooks:manage`) ; les roles personnalises sont lus en base, comme en
+  amont : un role porteur de `system:health` ouvre les routes de sante et
+  refuse les autres ; les autres roles recoivent 403
+  `Insufficient permissions` ;
 - les routes de mise a jour (`/api/v1/admin/version`,
   `/api/v1/admin/migrations/pending`, `/api/v1/admin/upgrade-check`) exigent
   une licence d entreprise : sans licence, l edition OSS repond 403
@@ -541,7 +546,12 @@ le code amont. Le port en applique les regles :
 - `/api/v1/admin/health`, `/api/v1/admin/backup-status`,
   `/api/v1/admin/usage`, `/api/v1/admin/log-level` et
   `/api/v1/admin/latest-release` rendent la forme de l amont, calculee sur
-  les donnees du port.
+  les donnees du port ;
+- les roles et les equipes se lisent en base (`/api/v1/roles`,
+  `/api/v1/teams`, avec le nombre de membres ou d utilisateurs) et se
+  creent, se modifient et se suppriment (`POST`, `PUT`, `DELETE`) ;
+- le niveau de journalisation pose par `POST /api/v1/admin/log-level` est
+  celui que `GET` renvoie ensuite.
 
 **Le verrou de la base n est jamais repris.** Les lectures de comptes
 (permissions d un role, nombre d administrateurs, equipe par defaut, regles de
@@ -554,12 +564,21 @@ qui ne repondaient plus du tout.
 **Un controle de vivacite** (`scripts/parity/admin_liveness.py`) exerce ces
 routes sur le port, avec le compte administrateur local : chacune doit
 repondre, et l instance doit rester vivante pendant et apres. Ce controle
-est ce qui a mis au jour le blocage ; il evite qu il revienne.
+est ce qui a mis au jour le blocage ; il evite qu il revienne. Un second
+controle (`scripts/parity/lock_scan.py`) relit les sources et signale toute
+prise de verrou suivie d un appel a une fonction qui verrouille : le verrou
+de la base est un `Mutex` standard, il n est pas reentrant.
 
 Deux routes d administration n ont pas d equivalent exact : `/api/v1/metrics`
 (l amont expose une metrique Prometheus, le port rend du JSON) et
 `/api/v1/admin/support-bundle` (l amont renvoie une archive zip de
-diagnostic, le port rend un resume JSON).
+diagnostic, le port rend un resume JSON). Quatre valeurs de
+`/api/v1/admin/health` sont des adaptations et non des copies :
+`storage.mode` vaut `local`, `queue` est compte sur la table des jobs
+(l amont compte dans Redis), `pools` est vide et `requestsInFlight` vaut 0
+(l amont y lit ses compteurs Redis). Les packs de fonctions ne sont pas
+installables dans le port, faute de reseau dans l image : les routes
+d installation repondent 501.
 
 Les deux instances sont comparees avec le **meme role** des deux cotes (le
 compte de parite, ordinaire des deux cotes) : comparer l amont avec un compte
@@ -685,12 +704,16 @@ l ombre de beautify).
    (scripts/parity/routes.py) et leurs codes de reponse sont compares.
 5. **Parite du schema** : les tables et colonnes du port Rust correspondent
    au schema de production.
-6. **Vivacite de l administration** : les 27 cas des routes d administration
+6. **Vivacite de l administration** : les 39 cas des routes d administration
    sont joues sur le port (scripts/parity/admin_liveness.py) : chacune doit
    repondre, et l instance doit rester vivante pendant et apres. Le compte
    administrateur de l amont n etant pas accessible, ce controle porte sur le
    port seul.
-7. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
+7. **Reprise du verrou** : les sources sont relues
+   (scripts/parity/lock_scan.py) : aucune fonction ne doit reprendre le
+   verrou de la base qu elle detient deja. C est la forme statique du
+   controle de vivacite.
+8. **Mesure RAM** : conteneur Rust contre conteneur amont, meme hote.
 
 Les controles sont rejouables d un coup par `scripts/verify.sh`, qui sort en
 erreur des qu un cas s ecarte : le harnais compte ses verdicts et renvoie 1
@@ -727,7 +750,7 @@ redimensionnement, la rotation, le flou et l ombre de beautify).
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
 | Image Docker | 8,28 Go | **2,85 Go** |
-| Memoire au repos | 897–915,6 Mio (`docker stats`) | **13,2 Mio** (RSS du processus) ; 35,7 à 36,7 Mio sur `docker stats`, selon la page cache |
+| Memoire au repos | 874–920 Mio (`docker stats`) | **12,6 à 16,1 Mio** (RSS du processus) ; 19 à 36 Mio sur `docker stats`, selon la page cache |
 | Binaire | node + 567 Mo de node_modules + PG + Redis | **12 Mo** (statique musl) |
 | Base de donnees | PostgreSQL 17 (service) | fichier SQLite |
 

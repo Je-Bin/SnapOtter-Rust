@@ -120,6 +120,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         limiter: std::sync::Arc::new(security::RateLimiter::new()),
         oidc: oidc_settings,
         started_at: std::time::Instant::now(),
+        log_level: std::sync::Arc::new(std::sync::Mutex::new(
+            std::env::var("LOG_LEVEL").unwrap_or_else(|_| "info".to_string()),
+        )),
     };
     let app = SansAllow { inner: api::router(state) };
 

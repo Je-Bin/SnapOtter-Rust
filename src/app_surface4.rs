@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
-use crate::api::{json_body_or_empty, session_token, ApiError, AppState};
+use crate::api::{json_body_or_empty, ApiError, AppState};
 use crate::auth::AuthUser;
 use crate::permissions;
 use crate::util;
@@ -22,24 +22,15 @@ const NAME_MAX_LENGTH: usize = 50;
 /// Plus grand entier accepte par PostgreSQL.
 const INTEGER_MAX: i64 = 2_147_483_647;
 
-/// Exige un utilisateur connecte.
-fn require_user(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
-    let token = session_token(headers).ok_or_else(ApiError::unauthorized)?;
-    crate::auth::user_for_session(&state.db, &token).ok_or_else(ApiError::unauthorized)
-}
-
 /// Exige une permission precise, comme l amont : le refus porte le meme
-/// message pour toutes les permissions.
+/// message pour toutes les permissions, et les roles personnalises sont lus
+/// en base.
 fn require_permission(
     state: &AppState,
     headers: &HeaderMap,
     permission: &str,
 ) -> Result<AuthUser, ApiError> {
-    let user = require_user(state, headers)?;
-    if !permissions::role_has(&user.role, permission) {
-        return Err(ApiError::forbidden("Insufficient permissions"));
-    }
-    Ok(user)
+    crate::app_surface3::require_permission(state, headers, permission)
 }
 
 /// Erreur de validation : le message reunit les problemes, comme l amont.
@@ -200,6 +191,202 @@ pub async fn teams_delete(
     Ok((StatusCode::OK, Json(json!({ "ok": true }))).into_response())
 }
 
+/// PUT /api/v1/teams/{id} : renomme une equipe ou change ses quotas.
+pub async fn teams_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    require_permission(&state, &headers, "teams:manage")?;
+    let body = json_body_or_empty(&body)?;
+    reject_unknown_keys(&body, &["name", "storageQuota", "retentionHours"])?;
+    let name = match body.get("name") {
+        Some(Value::String(_)) => Some(checked_name(body.get("name"), "Team name")?),
+        None => None,
+        Some(_) => {
+            return Err(validation_error(vec!["Team name is required".to_string()]))
+        }
+    };
+    let storage_quota = checked_positive(body.get("storageQuota"))?;
+    let retention_hours = checked_positive(body.get("retentionHours"))?;
+    if name.is_none() && storage_quota.is_none() && retention_hours.is_none() {
+        return Err(validation_error(vec![
+            "At least one of name, storageQuota, or retentionHours is required".to_string()
+        ]));
+    }
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT name FROM teams WHERE id = ?1",
+            rusqlite::params![&id],
+            |row| row.get(0),
+        )
+        .ok();
+    if existing.is_none() {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "Team not found"));
+    }
+    if let Some(name) = &name {
+        let duplicate: Option<String> = conn
+            .query_row(
+                "SELECT id FROM teams WHERE lower(name) = lower(?1) AND id != ?2",
+                rusqlite::params![name, &id],
+                |row| row.get(0),
+            )
+            .ok();
+        if duplicate.is_some() {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "CONFLICT",
+                "Team name already exists",
+            ));
+        }
+        conn.execute(
+            "UPDATE teams SET name = ?1 WHERE id = ?2",
+            rusqlite::params![name, &id],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    if let Some(quota) = storage_quota {
+        conn.execute(
+            "UPDATE teams SET storage_quota = ?1 WHERE id = ?2",
+            rusqlite::params![quota, &id],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    if let Some(hours) = retention_hours {
+        conn.execute(
+            "UPDATE teams SET retention_hours = ?1 WHERE id = ?2",
+            rusqlite::params![hours, &id],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    Ok((StatusCode::OK, Json(json!({ "ok": true }))).into_response())
+}
+
+/// PUT /api/v1/roles/{id} : renomme un role ou change ses permissions.
+pub async fn roles_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    let user = require_permission(&state, &headers, "security:manage")?;
+    let body = json_body_or_empty(&body)?;
+    reject_unknown_keys(&body, &["name", "description", "permissions", "toolPermissions"])?;
+    let name = match body.get("name") {
+        Some(Value::String(_)) => Some(checked_name(body.get("name"), "Role name")?),
+        None => None,
+        Some(_) => {
+            return Err(validation_error(vec!["Role name is required".to_string()]))
+        }
+    };
+    let description = body
+        .get("description")
+        .and_then(|value| value.as_str())
+        .map(|value| value.trim().to_string());
+    let granted = match body.get("permissions") {
+        Some(Value::Array(list)) if !list.is_empty() => Some(
+            list.iter()
+                .filter_map(|value| value.as_str().map(|text| text.to_string()))
+                .collect::<Vec<String>>(),
+        ),
+        Some(Value::Array(_)) => {
+            return Err(validation_error(vec![
+                "At least one permission is required".to_string()
+            ]))
+        }
+        None => None,
+        Some(_) => {
+            return Err(validation_error(vec![
+                "Expected array, received other".to_string()
+            ]))
+        }
+    };
+    // Les permissions de l appelant se lisent avant que le verrou ne soit
+    // pris : le reprendre ici bloquerait l instance.
+    let held = crate::app_surface3::effective_permissions(&state, &user.role);
+    let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
+    let role: Option<(String, String, i64)> = conn
+        .query_row(
+            "SELECT name, permissions, is_builtin FROM roles WHERE id = ?1",
+            rusqlite::params![&id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .ok();
+    let Some((role_name, stored, is_builtin)) = role else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "Role not found"));
+    };
+    if is_builtin != 0 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            "Cannot modify built-in roles",
+        ));
+    }
+    // Le role ne doit pas depasser l autorite de l appelant.
+    let current: Vec<String> = serde_json::from_str(&stored).unwrap_or_default();
+    let demanded = granted.clone().unwrap_or(current);
+    if demanded
+        .iter()
+        .any(|permission| !held.iter().any(|value| value == permission))
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "ESCALATION_DENIED",
+            "Cannot manage a role beyond your role authority",
+        ));
+    }
+    if let Some(name) = &name {
+        let duplicate: Option<String> = conn
+            .query_row(
+                "SELECT id FROM roles WHERE name = ?1 AND id != ?2",
+                rusqlite::params![name, &id],
+                |row| row.get(0),
+            )
+            .ok();
+        if duplicate.is_some() {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "CONFLICT",
+                "Role name already exists",
+            ));
+        }
+        conn.execute(
+            "UPDATE roles SET name = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![name, util::now_iso(), &id],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    if let Some(description) = &description {
+        conn.execute(
+            "UPDATE roles SET description = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![description, util::now_iso(), &id],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    if let Some(granted) = &granted {
+        conn.execute(
+            "UPDATE roles SET permissions = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![
+                serde_json::to_string(granted).unwrap_or_else(|_| "[]".to_string()),
+                util::now_iso(),
+                &id
+            ],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    if let Some(tool_permissions) = body.get("toolPermissions") {
+        conn.execute(
+            "UPDATE roles SET tool_permissions = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![tool_permissions.to_string(), util::now_iso(), &id],
+        )
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    let _ = role_name;
+    Ok((StatusCode::OK, Json(json!({ "ok": true }))).into_response())
+}
+
 /// POST /api/v1/roles : cree un role personnalise.
 pub async fn roles_create(
     State(state): State<AppState>,
@@ -311,6 +498,9 @@ pub async fn roles_delete(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let user = require_permission(&state, &headers, "security:manage")?;
+    // Les permissions de l appelant se lisent avant que le verrou ne soit
+    // pris : le reprendre ici bloquerait l instance.
+    let held = crate::app_surface3::effective_permissions(&state, &user.role);
     let conn = state.db.lock().map_err(|e| ApiError::internal(e.to_string()))?;
     let role: Option<(String, String, i64)> = conn
         .query_row(
@@ -331,8 +521,10 @@ pub async fn roles_delete(
     }
     // Le role supprime ne doit pas depasser l autorite de l appelant.
     let granted: Vec<String> = serde_json::from_str(&stored).unwrap_or_default();
-    let held = permissions::permissions_for_role(&user.role);
-    if granted.iter().any(|permission| !held.contains(permission)) {
+    if granted
+        .iter()
+        .any(|permission| !held.iter().any(|value| value == permission))
+    {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "ESCALATION_DENIED",
@@ -364,62 +556,6 @@ pub async fn roles_delete(
         Json(json!({ "ok": true, "reassignedUsers": reassigned_users })),
     )
         .into_response())
-}
-
-/// PUT /api/v1/enterprise/ip-allowlist : la liste blanche d adresses.
-pub async fn enterprise_ip_allowlist_put(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    require_permission(&state, &headers, "security:manage")?;
-    Err(ApiError::forbidden(
-        "IP allowlisting requires an enterprise license with the ip_allowlist feature",
-    ))
-}
-
-/// PUT /api/v1/enterprise/legal-hold : le gel legal.
-pub async fn enterprise_legal_hold_put(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    require_permission(&state, &headers, "compliance:manage")?;
-    Err(ApiError::forbidden(
-        "Legal hold requires an enterprise license with the legal_hold feature",
-    ))
-}
-
-/// PUT /api/v1/enterprise/siem/config : la configuration SIEM.
-pub async fn enterprise_siem_config_put(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    require_permission(&state, &headers, "webhooks:manage")?;
-    Err(ApiError::forbidden(
-        "SIEM forwarding requires an enterprise license with the siem_forwarding feature",
-    ))
-}
-
-/// POST /api/v1/enterprise/webhooks : cree une destination de webhook.
-pub async fn enterprise_webhooks_create(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    require_permission(&state, &headers, "webhooks:manage")?;
-    Err(ApiError::forbidden(
-        "Webhook management requires a license with the admin_alerts and webhooks features",
-    ))
-}
-
-/// DELETE /api/v1/enterprise/webhooks/{index} : retire une destination.
-pub async fn enterprise_webhooks_delete(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(_index): Path<String>,
-) -> Result<Response, ApiError> {
-    require_permission(&state, &headers, "webhooks:manage")?;
-    Err(ApiError::forbidden(
-        "Webhook management requires a license with the admin_alerts and webhooks features",
-    ))
 }
 
 /// POST /api/v1/admin/backup-status : note la fin d une sauvegarde.

@@ -136,13 +136,45 @@ def main():
     equipe = verifie("creation d une equipe", "/api/v1/teams", method="POST", token=token,
                      body={"name": "sonde-equipe-%d" % (len(VERDICTS))}, attendu=201)
     if equipe and equipe.get("id"):
+        verifie("renommage de l equipe", "/api/v1/teams/%s" % equipe["id"],
+                method="PUT", token=token,
+                body={"name": "sonde-equipe-%d-bis" % (len(VERDICTS))}, attendu=200)
         verifie("suppression de l equipe", "/api/v1/teams/%s" % equipe["id"],
                 method="DELETE", token=token, attendu=200)
     role = verifie("creation d un role", "/api/v1/roles", method="POST", token=token,
                    body={"name": "sonde-role-%d" % (len(VERDICTS)), "permissions": ["tools:use"]},
                    attendu=201)
     if role and role.get("id"):
+        verifie("renommage du role", "/api/v1/roles/%s" % role["id"],
+                method="PUT", token=token,
+                body={"description": "sonde"}, attendu=200)
         verifie("suppression du role", "/api/v1/roles/%s" % role["id"],
+                method="DELETE", token=token, attendu=200)
+    verifie("liste des roles", "/api/v1/roles", token=token, attendu=200)
+    verifie("liste des equipes", "/api/v1/teams", token=token, attendu=200)
+
+    # Un role personnalise porte une permission : il ouvre les routes de
+    # cette permission, comme en amont.
+    personnalise = verifie("role personnalise (sante)", "/api/v1/roles", method="POST",
+                           token=token,
+                           body={"name": "sonde-role-sante-%d" % (len(VERDICTS)),
+                                 "permissions": ["system:health"]}, attendu=201)
+    if personnalise and personnalise.get("id"):
+        nom = "sonde_sante_%d" % (len(VERDICTS))
+        compte = verifie("compte a role personnalise", "/api/auth/register", method="POST",
+                         token=token,
+                         body={"username": nom, "password": "Sonde1234!x",
+                               "role": personnalise["name"]}, attendu=201)
+        if compte and compte.get("id"):
+            jeton = login(nom, "Sonde1234!x")
+            if jeton:
+                verifie("sante (role personnalise)", "/api/v1/admin/health",
+                        token=jeton, attendu=200)
+                verifie("usage (role sans audit:read)", "/api/v1/admin/usage",
+                        token=jeton, attendu=403)
+            verifie("suppression du compte a role", "/api/auth/users/%s" % compte["id"],
+                    method="DELETE", token=token, attendu=200)
+        verifie("suppression du role personnalise", "/api/v1/roles/%s" % personnalise["id"],
                 method="DELETE", token=token, attendu=200)
 
     # Les reglages, les preferences et l administration.
@@ -151,7 +183,14 @@ def main():
     verifie("mise a jour des preferences", "/api/v1/preferences", method="PUT", token=token,
             body={"sonde": "vivacite"}, attendu=200)
     verifie("niveau de journalisation", "/api/v1/admin/log-level", method="POST", token=token,
-            body={"level": "info"}, attendu=200)
+            body={"level": "debug"}, attendu=200)
+    niveau = verifie("lecture du niveau de journalisation", "/api/v1/admin/log-level",
+                     token=token, attendu=200)
+    if niveau and niveau.get("level") != "debug":
+        print("[ECART] %-34s niveau lu = %s (debug attendu)" % ("coherence du niveau", niveau.get("level")))
+        note("ECART")
+    verifie("niveau de journalisation (retour a info)", "/api/v1/admin/log-level",
+            method="POST", token=token, body={"level": "info"}, attendu=200)
     verifie("fin de sauvegarde notee", "/api/v1/admin/backup-status", method="POST", token=token,
             body={"type": "sonde"}, attendu=200)
     verifie("etat des sauvegardes", "/api/v1/admin/backup-status", token=token, attendu=200)

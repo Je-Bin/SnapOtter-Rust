@@ -4,8 +4,8 @@ Portage Rust de [SnapOtter](https://github.com/snapotter-hq/SnapOtter), la
 boite a outils de fichiers auto-hebergee (303 outils : images, PDF, video,
 audio, documents, archives), avec IA locale.
 
-**Mesures sur le LXC-Labo, conteneurs lances cote a cote : 843 a 852 Mio de
-RAM et 8,28 Go d image pour l amont, 12,6 Mio de RSS (5,6 a 46,8 Mio sur
+**Mesures sur le LXC-Labo, conteneurs lances cote a cote : 874 a 920 Mio de
+RAM et 8,28 Go d image pour l amont, 12,6 a 16,1 Mio de RSS (19 a 36 Mio sur
 `docker stats`, selon la page cache) et 2,85 Go pour le port Rust.**
 L amont fait tourner Node + PostgreSQL 17 + Redis 8 + un sidecar Python ;
 ce port remplace le tout par un binaire Rust : SQLite, file de jobs
@@ -33,7 +33,7 @@ l outil demande.
 | 6 — Outils video / audio | convert, resize, rotate, mute, merge, compress, vitesse, decoupe, fondu, silences, normalisation, GIF, sous-titres, forme d'onde, sonnerie, metadonnees | **livre** (26/303) |
 | 6 bis — Outils video / audio (ffmpeg) | crop-video, change-fps, reverse-video, video-loudnorm, aspect-pad, blur-pad, audio-channels, pitch-shift, replace-audio, video-to-frames, watermark-video, video-to-webp, video-to-avif, noise-reduction, split-audio, images-to-video, gif-webp, convert-subtitles, embed-subtitles, burn-subtitles | **livre** (20/303) |
 | 7 — Presets de conversion | 112 outils derives des outils de base (jpg-to-png, m4a-to-mp3, mp4-to-gif, compress-image-to-100kb...) | **livre** (112/303) |
-| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **222 cas, 222 identiques** (fichier produit compris, pixels compares) ; plus 54 cas de contrat HTTP (ordre 401 / 404 / 415 / 501 / 400-406), 6 cas d en-tetes, 15 routes consommees par le front embarque (memes schemas, hors les donnees propres a chaque instance) , les 443 couples (methode, chemin) annonces par l openapi.yaml amont (memes codes de reponse) et 27 cas de vivacite des routes d administration (le port doit rester vivant) | **livre** |
+| 8 — Harnais de parite | comparaison automatique amont/Rust : codes HTTP, cles de reponse, fichiers produits (pixels, structure, octets). **222 cas, 222 identiques** (fichier produit compris, pixels compares) ; plus 54 cas de contrat HTTP (ordre 401 / 404 / 415 / 501 / 400-406), 6 cas d en-tetes, 15 routes consommees par le front embarque (memes schemas, hors les donnees propres a chaque instance) , les 443 couples (methode, chemin) annonces par l openapi.yaml amont (memes codes de reponse) et 39 cas de vivacite des routes d administration (le port doit rester vivant), plus un controle statique des verrous | **livre** |
 | 9 — Image et deploiement | Dockerfile multi-etapes, binaire musl statique (12 Mo), compose de deploiement, pdfcpu embarque | **livre** |
 | 9 bis — Front | le build statique amont est **versionne dans le depot** (`web/`) et servi en repli (repli SPA, meme balise base) ; l'API seule reste servie s'il est absent | **livre** |
 | 10 — Packs de fonctions IA | les 17 outils qui exigent un modele non installe repondent 501 FEATURE_NOT_INSTALLED, comme l'amont | **livre** |
@@ -115,7 +115,7 @@ detailles dans `SPEC.md` : l arrondi du melange de `compose` (0,0, un
 niveau), `beautify` (0,001), l anticrenelage des decoupes (0,0 avec 2 niveaux
 d ecart au plus) et l echantillonnage du collage (0,337). Les 222 cas du
 harnais, les 54 du contrat, les 6 des en-tetes, les 15 du front, les 443 de la
-surface de routes et les 27 de vivacite sont sans ecart.
+surface de routes et les 39 de vivacite sont sans ecart.
 ## Documentation
 
 - `SPEC.md` — specification du portage (contrat, schema, strategie, ecarts).
@@ -135,9 +135,12 @@ surface de routes et les 27 de vivacite sont sans ecart.
   d administration, joue sur le port (le compte administrateur de l amont n est
   pas accessible) : chaque route doit repondre et l instance doit rester
   vivante.
-- `scripts/verify.sh` — les cinq controles d un coup (harnais, contrat,
-  en-tetes, schemas du front, surface de routes). Il sort en erreur des qu un
-  cas s ecarte.
+- `scripts/parity/lock_scan.py` — controle statique des verrous : aucune
+  fonction ne doit reprendre le verrou de la base qu elle detient deja.
+- `scripts/verify.sh` — les sept controles d un coup (harnais, contrat,
+  en-tetes, schemas du front, surface de routes, vivacite de l
+  administration, reprise du verrou). Il sort en erreur des qu un cas
+  s ecarte.
 - `scripts/build/image.sh` — construction reproductible de l'image (le front
   est versionne, rien n'est extrait du conteneur amont).
 
