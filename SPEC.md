@@ -597,6 +597,17 @@ consequence est bornee : un fournisseur compromis peut presenter une autre
 identite ; un tiers ne peut pas, le jeton ne circulant jamais dans le
 navigateur.
 
+**La politique MFA n'est pas appliquee a la connexion.** L'amont lit le
+reglage `mfaPolicy` (`optional`, `admins_only`, `required`) et l'applique a
+tous les chemins de connexion — mot de passe, OIDC, SAML : un compte dont le
+TOTP est actif est mis au defi, un compte sans TOTP est refuse quand la
+politique l'exige, et une lecture de reglage en echec ferme la porte. Le port
+expose les routes MFA (inscription, verification, desactivation,
+reinitialisation) mais ne lit pas ce reglage : aucune connexion n'est mise au
+defi. Le reglage est absent par defaut, ce qui vaut `optional` — les deux
+comportements coincident donc dans la configuration par defaut, et ils
+divergeraient des que la politique est activee.
+
 **La connexion peut se faire sans ecran.** `OIDC_FORCE_LOGIN=true` (eteint
 par defaut, donc hors du chemin de parite) renvoie le visiteur vers le
 fournisseur d'identite des qu'aucune session n'est ouverte : le compte du
