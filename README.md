@@ -7,7 +7,7 @@ audio, documents, archives), avec IA locale.
 **Mesures sur le LXC-Labo, conteneurs lances cote a cote : 851 a 1024 Mio de
 RAM (au pic du harnais de verification) et 8,28 Go d image pour l amont,
 12,6 a 16,1 Mio de RSS (19 a 183 Mio sur `docker stats`, le pic venant des
-sous-processus des outils) et 2,85 Go pour le port Rust.**
+sous-processus des outils) et 2,86 Go pour le port Rust.**
 L amont fait tourner Node + PostgreSQL 17 + Redis 8 + un sidecar Python ;
 ce port remplace le tout par un binaire Rust : SQLite, file de jobs
 in-process, memes binaires systeme. L image du port est plus grosse

@@ -424,9 +424,12 @@ des codes-barres, Playwright pour les captures d'ecran).
 
 - **QR** : la matrice vient de `qrencode` et non de la bibliotheque npm ; le
   contenu encode est identique, le module choisi peut differer.
-- **Codes-barres** : `zint` dessine les barres, `bwip-js` aussi, mais les
-  dimensions et la police de la legende diffèrent ; la lecture (ZXing)
-  donne le meme texte.
+- **Codes-barres** : `zint` dessine les barres comme `bwip-js`. Pour le code
+  128, la geometrie coincide a toutes les echelles et le symbole est
+  identique pixel par pixel ; seule la police de la legende differe. Les
+  autres symbologies ont une mise en page differente (data matrix, code 39
+  en ASCII complet, zone calme de l EAN-13 et de l UPC-A, legende de l
+  ITF-14) ; la lecture (ZXing) donne le meme texte.
 - **image-enhancement** : la chaine de corrections est equivalente dans son
   ordre et ses reglages, mais l'implementation des filtres (CLAHE, etalonnage)
   differe de celle de libvips : le resultat est proche, pas identique.
@@ -727,6 +730,13 @@ Les huit controles couvrent 963 cas : 225 (harnais), 54 (contrat), 6
 (en-tetes), 15 (front), 443 (surface), 39 (vivacite), 181 (routes reelles), et
 le scan des verrous. Aucun n est un ecart.
 
+Le harnais travaille sur une instance de test : il y cree le compte de parite
+s il manque (avec le mot de passe de test), et ses appels y laissent des
+sessions, des cles d API et une trace de sauvegarde. L image publiee, elle,
+n embarque aucune base : la base est creee au demarrage a partir des
+variables d environnement, et le seul compte est celui de l administrateur
+initial.
+
 **Le harnais ne passe pas une panne pour une reussite.** Trois regles ont ete
 resserrees apres la revue :
 - un fichier produit d un seul cote est un ecart (l outil a echoue d un cote) ;
@@ -766,7 +776,7 @@ La difference de version ne se voit pas au rendu : les memes operations
 rendent les memes pixels (ecart moyen 0,0, mesure par le harnais sur le
 redimensionnement, la rotation, le flou et l ombre de beautify).
 
-## 7. Mesures
+## 6. Mesures
 
 | Mesure | Amont (Node + PostgreSQL + Redis + sidecar IA) | Port Rust |
 |---|---|---|
@@ -782,7 +792,7 @@ Ghostscript, tesseract, ffmpeg, poppler, ImageMagick).
 Mesures relevees sur le LXC-Labo, conteneurs lances cote a cote le
 19/12/2026 (upstream en 192.168.1.8:8090, port Rust en 192.168.1.8:8092).
 
-## 6. Front
+## 7. Front
 
 Le front amont est une SPA React de 139 000 lignes. Deux pistes :
 

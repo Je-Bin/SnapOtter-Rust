@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Verification complete du portage contre l instance en service.
 #
-# Cinq controles joues sur les deux instances :
-#   - le harnais de parite (222 cas : code HTTP, cles de reponse, fichier
+# Huit controles : six joues sur les deux instances, un sur le port seul, un
+# statique sur les sources.
+#   - le harnais de parite (225 cas : code HTTP, cles de reponse, fichier
 #     produit) ;
 #   - le contrat HTTP (54 cas : ordre 401 / 404 / 415 / 501 / 400-406) ;
 #   - les en-tetes (6 cas : securite, debit) ;
 #   - les schemas des routes que consomme le front embarque (15 cas) ;
 #   - la surface de routes (443 couples methode-chemin annonces par
-#     l openapi.yaml amont).
+#     l openapi.yaml amont) ;
+#   - les routes reelles de l amont (181 cas, ses sources sont relues).
 #
 # Un sixieme controle est joue sur le port seul : la vivacite des routes
 # d administration. Le compte administrateur de l amont n est pas accessible,
